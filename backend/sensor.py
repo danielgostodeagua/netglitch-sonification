@@ -20,12 +20,15 @@ class NetworkSnapshot:
     unique_local_ports: int
     syn_like_connections: int
     new_ports: int = 0
+    cpu_percent: float = 0.0
 
 
 class NetworkSampler:
     """Calcula taxas de rede por intervalo usando contadores cumulativos do SO."""
 
     def __init__(self) -> None:
+        self._process = psutil.Process()
+        self._process.cpu_percent(interval=None)
         counters = psutil.net_io_counters()
         self._prev_time_s = time.monotonic()
         self._prev_bytes = counters.bytes_sent + counters.bytes_recv
@@ -62,6 +65,7 @@ class NetworkSampler:
             unique_local_ports=unique_ports,
             syn_like_connections=syn_like,
             new_ports=new_ports,
+            cpu_percent=round(self._process.cpu_percent(interval=None), 1),
         )
 
 

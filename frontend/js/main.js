@@ -20,7 +20,10 @@ const elLatency = document.getElementById("metric-latency");
 const elBytes = document.getElementById("metric-bytes");
 const elPps = document.getElementById("metric-pps");
 const elConns = document.getElementById("metric-conns");
+const elCpu = document.getElementById("metric-cpu");
 const elWsStatus = document.getElementById("ws-status");
+const elEventsCount = document.getElementById("metric-events");
+const elEventsList = document.getElementById("events-list");
 
 const elBass = document.getElementById("fft-bass");
 const elMid = document.getElementById("fft-mid");
@@ -42,6 +45,10 @@ let latestTelemetry = {
 let reconnectDelayMs = 500;
 let frameCount = 0;
 let fpsWindowStart = performance.now();
+let lastLoggedState = null;
+let lastLoggedType = null;
+let anomalyEventsCount = 0;
+const MAX_EVENT_ITEMS = 6;
 
 // Controlos da interface
 toggleHudBtn.addEventListener("click", () => {
@@ -120,6 +127,7 @@ function connectWebSocket() {
     elWsStatus.textContent = `A reconectar (${reconnectDelayMs / 1000}s)...`;
     latestTelemetry = { ...latestTelemetry, state: "DISCONNECTED", severity: 0 };
     updateBadge("DISCONNECTED");
+    recordStateTransition("DISCONNECTED", "WS_CLOSED", 0);
     audioEngine.setStandby(true);
 
     setTimeout(connectWebSocket, reconnectDelayMs);
@@ -146,6 +154,47 @@ function updateHud(data, latencyMs) {
   elBytes.textContent = formatBytesRate(data.bytes_per_sec ?? 0);
   elPps.textContent = (data.packets_per_sec ?? 0).toFixed(1);
   elConns.textContent = `${data.active_connections ?? 0} / ${data.unique_local_ports ?? 0}`;
+  elCpu.textContent = `${(data.cpu_percent ?? 0).toFixed(1)}%`;
+  recordStateTransition(data.state, data.anomaly_type ?? "NONE", pct);
+}
+
+function recordStateTransition(state, anomalyType, severityPct) {
+  if (state === lastLoggedState && anomalyType === lastLoggedType) return;
+
+  const isFirst = lastLoggedState === null;
+  lastLoggedState = state;
+  lastLoggedType = anomalyType;
+  if (isFirst && state === "NORMAL") {
+    appendEventItem(state, "Ligado em estado NORMAL");
+    return;
+  }
+
+  if (state === "ANOMALY" || state === "THROTTLED") {
+    anomalyEventsCount += 1;
+    elEventsCount.textContent = String(anomalyEventsCount);
+    appendEventItem(state, `${state} (${anomalyType}) · ${severityPct}%`);
+  } else if (state === "NORMAL") {
+    appendEventItem(state, "NORMAL (recuperado)");
+  } else {
+    appendEventItem(state, "DISCONNECTED (standby)");
+  }
+}
+
+function appendEventItem(state, summary) {
+  const empty = elEventsList.querySelector(".event-empty");
+  if (empty) empty.remove();
+
+  const nowStr = new Date().toLocaleTimeString("pt-PT", { hour12: false });
+  const li = document.createElement("li");
+  if (state === "NORMAL") li.className = "event-normal";
+  else if (state === "ANOMALY") li.className = "event-anomaly";
+  else if (state === "THROTTLED") li.className = "event-throttled";
+  li.textContent = `${nowStr} · ${summary}`;
+
+  elEventsList.prepend(li);
+  while (elEventsList.children.length > MAX_EVENT_ITEMS) {
+    elEventsList.lastElementChild.remove();
+  }
 }
 
 function formatBytesRate(bps) {

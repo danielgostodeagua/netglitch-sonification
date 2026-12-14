@@ -119,6 +119,7 @@ class TelemetryHub:
                     "unique_local_ports": snap.unique_local_ports,
                     "new_ports": snap.new_ports,
                     "syn_like_connections": snap.syn_like_connections,
+                    "cpu_percent": snap.cpu_percent,
                     "state": result.state,
                     "anomaly_type": result.anomaly_type,
                     "severity": result.severity,

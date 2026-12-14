@@ -76,8 +76,16 @@
           <span id="metric-conns" class="value mono">0 / 0</span>
         </div>
         <div class="metric">
+          <span class="label">CPU Backend</span>
+          <span id="metric-cpu" class="value mono">0.0%</span>
+        </div>
+        <div class="metric">
           <span class="label">WebSocket</span>
           <span id="ws-status" class="value mono">A ligar...</span>
+        </div>
+        <div class="metric">
+          <span class="label">Eventos</span>
+          <span id="metric-events" class="value mono">0</span>
         </div>
       </section>
 
@@ -97,6 +105,13 @@
             <span>A</span>
           </div>
         </div>
+      </section>
+
+      <section class="events-panel">
+        <span class="label">Histórico Recente</span>
+        <ul id="events-list" class="events-list mono">
+          <li class="event-empty">A aguardar telemetria...</li>
+        </ul>
       </section>
     </div>
   </aside>
