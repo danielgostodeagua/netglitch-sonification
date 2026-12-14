@@ -1,0 +1,187 @@
+"""Classificador determinístico de anomalias de rede (sem IA)."""
+
+from collections import deque
+from dataclasses import dataclass
+import math
+from statistics import fmean
+
+from backend.sensor import NetworkSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class DetectorConfig:
+    """Limiares determinísticos para baseline móvel, picos, port scans e flood."""
+
+    window_size: int = 30
+    min_baseline_samples: int = 8
+    port_rate_window: int = 10
+    spike_ratio: float = 3.0
+    z_score_threshold: float = 3.0
+    min_spike_bytes_per_sec: float = 400_000.0
+    min_spike_packets_per_sec: float = 450.0
+    new_ports_tick_threshold: int = 12
+    new_ports_window_threshold: int = 18
+    syn_surge_threshold: int = 6
+    flood_bytes_per_sec: float = 15_000_000.0
+    flood_packets_per_sec: float = 5_000.0
+    decay_factor: float = 0.80
+    anomaly_enter_severity: float = 0.35
+    anomaly_exit_severity: float = 0.15
+
+
+@dataclass(frozen=True, slots=True)
+class DetectorResult:
+    """Resultado determinístico da avaliação de um snapshot de rede."""
+
+    state: str
+    anomaly_type: str
+    severity: float
+    baseline_bytes_per_sec: float
+    baseline_packets_per_sec: float
+
+
+class AnomalyDetector:
+    """Analisa snapshots em janela deslizante com z-score e histerese."""
+
+    def __init__(self, config: DetectorConfig | None = None) -> None:
+        self.cfg = config or DetectorConfig()
+        self._bytes_window: deque[float] = deque(maxlen=self.cfg.window_size)
+        self._packets_window: deque[float] = deque(maxlen=self.cfg.window_size)
+        self._new_ports_window: deque[int] = deque(maxlen=self.cfg.port_rate_window)
+        self._severity = 0.0
+        self._state = "NORMAL"
+        self._last_anomaly_type = "NONE"
+
+    def evaluate(self, snap: NetworkSnapshot) -> DetectorResult:
+        """Classifica o snapshot atual e atualiza severidade e baseline."""
+        base_bps, std_bps = _mean_std(self._bytes_window)
+        base_pps, std_pps = _mean_std(self._packets_window)
+
+        self._new_ports_window.append(snap.new_ports)
+
+        is_flood = (
+            snap.bytes_per_sec >= self.cfg.flood_bytes_per_sec
+            or snap.packets_per_sec >= self.cfg.flood_packets_per_sec
+        )
+
+        spike_score = self._compute_spike_score(snap, base_bps, std_bps, base_pps, std_pps)
+        port_score = self._compute_port_score(snap)
+        instant_score = min(1.0, max(spike_score, port_score, 1.0 if is_flood else 0.0))
+
+        # Decaimento suave ao regressar ao normal; subida imediata em anomalia.
+        if instant_score >= self._severity:
+            self._severity = instant_score
+        else:
+            self._severity = max(instant_score, self._severity * self.cfg.decay_factor)
+            if self._severity < 0.01:
+                self._severity = 0.0
+
+        anomaly_type = _classify_anomaly_type(spike_score, port_score, is_flood)
+        if anomaly_type != "NONE":
+            self._last_anomaly_type = anomaly_type
+
+        if is_flood:
+            self._state = "THROTTLED"
+        elif self._severity >= self.cfg.anomaly_enter_severity:
+            self._state = "ANOMALY"
+        elif self._state in ("ANOMALY", "THROTTLED") and self._severity <= self.cfg.anomaly_exit_severity:
+            self._state = "NORMAL"
+            self._last_anomaly_type = "NONE"
+        elif self._state == "THROTTLED" and not is_flood:
+            self._state = "ANOMALY"
+
+        # Só alimenta o baseline de tráfego em estado NORMAL.
+        if self._state == "NORMAL":
+            self._bytes_window.append(snap.bytes_per_sec)
+            self._packets_window.append(snap.packets_per_sec)
+
+        return DetectorResult(
+            state=self._state,
+            anomaly_type=self._last_anomaly_type if self._state != "NORMAL" else "NONE",
+            severity=round(self._severity, 4),
+            baseline_bytes_per_sec=round(base_bps, 2),
+            baseline_packets_per_sec=round(base_pps, 2),
+        )
+
+    def _compute_spike_score(
+        self,
+        snap: NetworkSnapshot,
+        base_bps: float,
+        std_bps: float,
+        base_pps: float,
+        std_pps: float,
+    ) -> float:
+        warm = len(self._bytes_window) >= self.cfg.min_baseline_samples
+        bytes_high = snap.bytes_per_sec >= self.cfg.min_spike_bytes_per_sec
+        packets_high = snap.packets_per_sec >= self.cfg.min_spike_packets_per_sec
+
+        if not warm:
+            if bytes_high or packets_high:
+                ratio_b = snap.bytes_per_sec / self.cfg.min_spike_bytes_per_sec
+                ratio_p = snap.packets_per_sec / self.cfg.min_spike_packets_per_sec
+                return min(1.0, 0.35 + 0.25 * max(ratio_b, ratio_p))
+            return min(0.25, snap.bytes_per_sec / max(self.cfg.min_spike_bytes_per_sec, 1.0) * 0.25)
+
+        bps_ratio = snap.bytes_per_sec / max(base_bps, 1024.0)
+        pps_ratio = snap.packets_per_sec / max(base_pps, 10.0)
+        z_bps = (snap.bytes_per_sec - base_bps) / max(std_bps, 1024.0)
+        z_pps = (snap.packets_per_sec - base_pps) / max(std_pps, 10.0)
+
+        ratio_hit = (bps_ratio >= self.cfg.spike_ratio and bytes_high) or (
+            pps_ratio >= self.cfg.spike_ratio and packets_high
+        )
+        z_hit = (z_bps >= self.cfg.z_score_threshold and bytes_high) or (
+            z_pps >= self.cfg.z_score_threshold and packets_high
+        )
+
+        if ratio_hit or z_hit:
+            excess = max(
+                bps_ratio / self.cfg.spike_ratio,
+                pps_ratio / self.cfg.spike_ratio,
+                z_bps / self.cfg.z_score_threshold,
+                z_pps / self.cfg.z_score_threshold,
+            )
+            return min(1.0, 0.40 + 0.30 * (excess - 1.0))
+
+        subtle = max(
+            snap.bytes_per_sec / self.cfg.min_spike_bytes_per_sec,
+            snap.packets_per_sec / self.cfg.min_spike_packets_per_sec,
+        )
+        return min(0.25, subtle * 0.25)
+
+    def _compute_port_score(self, snap: NetworkSnapshot) -> float:
+        recent_new_ports = sum(self._new_ports_window)
+        scores: list[float] = [0.0]
+
+        if snap.new_ports >= self.cfg.new_ports_tick_threshold:
+            scores.append(min(1.0, 0.45 + 0.04 * (snap.new_ports - self.cfg.new_ports_tick_threshold)))
+
+        if recent_new_ports >= self.cfg.new_ports_window_threshold:
+            scores.append(min(1.0, 0.40 + 0.03 * (recent_new_ports - self.cfg.new_ports_window_threshold)))
+
+        if snap.syn_like_connections >= self.cfg.syn_surge_threshold:
+            scores.append(min(1.0, 0.45 + 0.05 * (snap.syn_like_connections - self.cfg.syn_surge_threshold)))
+
+        return max(scores)
+
+
+def _mean_std(values: deque[float]) -> tuple[float, float]:
+    if not values:
+        return 0.0, 0.0
+    mean = fmean(values)
+    variance = sum((v - mean) ** 2 for v in values) / len(values)
+    return mean, math.sqrt(variance)
+
+
+def _classify_anomaly_type(spike_score: float, port_score: float, is_flood: bool) -> str:
+    if is_flood:
+        return "FLOOD"
+    has_spike = spike_score >= 0.35
+    has_scan = port_score >= 0.35
+    if has_spike and has_scan:
+        return "COMBINED"
+    if has_scan:
+        return "PORT_SCAN"
+    if has_spike:
+        return "TRAFFIC_SPIKE"
+    return "NONE"
