@@ -1,4 +1,10 @@
 import { AudioEngine } from "/js/audio_engine.js";
+import {
+  buildFilename,
+  downloadTextFile,
+  recordsToCsv,
+  recordsToJson,
+} from "/js/evidence_exporter.js";
 import { VisualEngine } from "/js/visual_engine.js";
 
 const canvas = document.getElementById("gl-canvas");
@@ -24,6 +30,9 @@ const elCpu = document.getElementById("metric-cpu");
 const elWsStatus = document.getElementById("ws-status");
 const elEventsCount = document.getElementById("metric-events");
 const elEventsList = document.getElementById("events-list");
+const elSamplesCount = document.getElementById("samples-count");
+const exportCsvBtn = document.getElementById("export-csv-btn");
+const exportJsonBtn = document.getElementById("export-json-btn");
 
 const elBass = document.getElementById("fft-bass");
 const elMid = document.getElementById("fft-mid");
@@ -45,10 +54,13 @@ let latestTelemetry = {
 let reconnectDelayMs = 500;
 let frameCount = 0;
 let fpsWindowStart = performance.now();
+let currentFps = 0;
 let lastLoggedState = null;
 let lastLoggedType = null;
 let anomalyEventsCount = 0;
 const MAX_EVENT_ITEMS = 6;
+const MAX_TELEMETRY_RECORDS = 2000;
+const telemetryRecords = [];
 
 // Controlos da interface
 toggleHudBtn.addEventListener("click", () => {
@@ -93,6 +105,20 @@ window.addEventListener("drop", async (e) => {
 
 window.addEventListener("resize", () => visualEngine.resize());
 
+exportCsvBtn.addEventListener("click", () => {
+  if (telemetryRecords.length === 0) return;
+  downloadTextFile(buildFilename("csv"), "text/csv;charset=utf-8", recordsToCsv(telemetryRecords));
+});
+
+exportJsonBtn.addEventListener("click", () => {
+  if (telemetryRecords.length === 0) return;
+  downloadTextFile(
+    buildFilename("json"),
+    "application/json;charset=utf-8",
+    recordsToJson(telemetryRecords)
+  );
+});
+
 async function handleFiles(fileList) {
   const count = await visualEngine.loadImageFiles(fileList);
   imagesStatus.textContent =
@@ -118,7 +144,9 @@ function connectWebSocket() {
     const data = JSON.parse(event.data);
     latestTelemetry = data;
 
-    const latencyMs = Math.max(0, Date.now() - (data.t_capture_ms ?? Date.now()));
+    const nowBrowserMs = Date.now();
+    const latencyMs = Math.max(0, nowBrowserMs - (data.t_capture_ms ?? nowBrowserMs));
+    recordTelemetrySample(data, nowBrowserMs, latencyMs);
     updateHud(data, latencyMs);
     audioEngine.update(data);
   });
@@ -133,6 +161,33 @@ function connectWebSocket() {
     setTimeout(connectWebSocket, reconnectDelayMs);
     reconnectDelayMs = Math.min(5000, reconnectDelayMs * 2);
   });
+}
+
+function recordTelemetrySample(data, nowBrowserMs, latencyMs) {
+  telemetryRecords.push({
+    seq: data.seq ?? 0,
+    timestamp_iso: new Date(data.t_capture_ms ?? nowBrowserMs).toISOString(),
+    t_capture_ms: data.t_capture_ms ?? nowBrowserMs,
+    t_send_ms: data.t_send_ms ?? nowBrowserMs,
+    t_browser_recv_ms: nowBrowserMs,
+    latency_ms: latencyMs,
+    fps: currentFps,
+    cpu_percent: data.cpu_percent ?? 0,
+    bytes_per_sec: data.bytes_per_sec ?? 0,
+    packets_per_sec: data.packets_per_sec ?? 0,
+    active_connections: data.active_connections ?? 0,
+    unique_local_ports: data.unique_local_ports ?? 0,
+    new_ports: data.new_ports ?? 0,
+    state: data.state ?? "UNKNOWN",
+    anomaly_type: data.anomaly_type ?? "NONE",
+    severity: data.severity ?? 0,
+  });
+  if (telemetryRecords.length > MAX_TELEMETRY_RECORDS) {
+    telemetryRecords.shift();
+  }
+  elSamplesCount.textContent = `${telemetryRecords.length} amostras`;
+  exportCsvBtn.disabled = false;
+  exportJsonBtn.disabled = false;
 }
 
 function updateBadge(state) {
@@ -206,8 +261,8 @@ function formatBytesRate(bps) {
 function renderLoop(nowMs) {
   frameCount += 1;
   if (nowMs - fpsWindowStart >= 500) {
-    const fps = Math.round((frameCount * 1000) / (nowMs - fpsWindowStart));
-    elFps.textContent = String(fps);
+    currentFps = Math.round((frameCount * 1000) / (nowMs - fpsWindowStart));
+    elFps.textContent = String(currentFps);
     frameCount = 0;
     fpsWindowStart = nowMs;
   }
