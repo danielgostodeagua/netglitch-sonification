@@ -1,4 +1,7 @@
-/** Motor visual WebGL2 com shaders GLSL determinísticos reativos a rede e FFT. */
+/**
+ * Motor visual WebGL2 com pipeline Ping-Pong FBO para efeito real de Datamosh,
+ * deslocamento por macroblocos e aberração cromática reativa à rede e FFT.
+ */
 
 const VERTEX_SHADER = `#version 300 es
 in vec2 a_pos;
@@ -9,7 +12,8 @@ void main() {
 }
 `;
 
-const FRAGMENT_SHADER = `#version 300 es
+// Passo 1 (Feedback FBO): combina imagem atual com o frame anterior deslocado (Datamosh).
+const MOSH_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
 in vec2 v_uv;
@@ -17,6 +21,7 @@ out vec4 outColor;
 
 uniform sampler2D u_texA;
 uniform sampler2D u_texB;
+uniform sampler2D u_prevFrame;
 uniform vec2 u_texASize;
 uniform vec2 u_texBSize;
 uniform vec2 u_resolution;
@@ -26,12 +31,19 @@ uniform float u_severity;
 uniform float u_bass;
 uniform float u_mid;
 uniform float u_treble;
+uniform float u_hasPrev;
 
 float hash11(float p) {
   p = fract(p * 0.1031);
   p *= p + 33.33;
   p *= p + p;
   return fract(p);
+}
+
+float hash21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 
 vec2 coverUv(vec2 uv, vec2 screenSize, vec2 texSize) {
@@ -49,7 +61,6 @@ vec2 coverUv(vec2 uv, vec2 screenSize, vec2 texSize) {
 vec3 sampleBlended(vec2 uv, vec2 shift) {
   vec2 uvA = coverUv(uv + shift, u_resolution, u_texASize);
   vec2 uvB = coverUv(uv + shift, u_resolution, u_texBSize);
-  // Inverte eixo Y para orientação padrão de imagens 2D.
   uvA.y = 1.0 - uvA.y;
   uvB.y = 1.0 - uvB.y;
   vec3 colA = texture(u_texA, clamp(uvA, 0.0, 1.0)).rgb;
@@ -61,36 +72,82 @@ void main() {
   vec2 uv = v_uv;
   float glitch = clamp(u_severity, 0.0, 1.0);
 
-  // Respiração subtil com graves do áudio.
-  float pulse = 1.0 - u_bass * (0.025 + glitch * 0.04);
-  uv = (uv - 0.5) * pulse + 0.5;
+  // Respiração subtil com os graves do áudio.
+  float pulse = 1.0 - u_bass * (0.02 + glitch * 0.04);
+  vec2 freshUv = (uv - 0.5) * pulse + 0.5;
 
-  // Deslocamento horizontal por bandas (scanline glitch) em anomalias.
-  float timeStep = floor(u_time * (8.0 + glitch * 22.0));
-  float bandId = floor(uv.y * (18.0 + glitch * 52.0));
+  // Deslocamento por faixas horizontais (scanline tear) em anomalias.
+  float timeStep = floor(u_time * (8.0 + glitch * 20.0));
+  float bandId = floor(freshUv.y * (16.0 + glitch * 48.0));
   float bandNoise = hash11(bandId * 17.3 + timeStep * 31.7);
-  float activeBand = step(1.0 - glitch * 0.58, bandNoise);
-  float dispX = (hash11(bandId + timeStep) - 0.5) * (0.02 + glitch * 0.22 + u_mid * 0.06) * activeBand;
+  float activeBand = step(1.0 - glitch * 0.55, bandNoise);
+  float dispX = (hash11(bandId + timeStep) - 0.5) * (0.015 + glitch * 0.18 + u_mid * 0.05) * activeBand;
+  dispX += sin(freshUv.y * 9.0 + u_time * 1.3) * (0.0015 + glitch * 0.01);
 
-  // Micro-ondulação orgânica contínua.
-  dispX += sin(uv.y * 10.0 + u_time * 1.4) * (0.002 + glitch * 0.012);
-
-  // Aberração cromática RGB proporcional à severidade e agudos.
-  float chroma = 0.0015 + glitch * 0.028 + u_treble * 0.012;
+  // Aberração cromática RGB na imagem de entrada.
+  float chroma = 0.0012 + glitch * 0.022 + u_treble * 0.01;
   vec2 baseShift = vec2(dispX, 0.0);
-  float r = sampleBlended(uv, baseShift + vec2(chroma, 0.0)).r;
-  float g = sampleBlended(uv, baseShift).g;
-  float b = sampleBlended(uv, baseShift - vec2(chroma, 0.0)).b;
-  vec3 col = vec3(r, g, b);
+  float r = sampleBlended(freshUv, baseShift + vec2(chroma, 0.0)).r;
+  float g = sampleBlended(freshUv, baseShift).g;
+  float b = sampleBlended(freshUv, baseShift - vec2(chroma, 0.0)).b;
+  vec3 freshCol = vec3(r, g, b);
 
-  // Flash de inversão discreta em picos severos.
-  float spikeFlash = step(0.76, glitch) * step(0.88, hash11(timeStep * 13.1 + bandId));
-  col = mix(col, 1.0 - col, spikeFlash * 0.7);
+  // Vetor de movimento por macroblocos (Datamosh sobre o frame anterior).
+  vec2 blockGrid = vec2(26.0, 16.0);
+  vec2 blockId = floor(uv * blockGrid);
+  float moshTick = floor(u_time * (4.0 + glitch * 10.0));
+  float blockRandA = hash21(blockId + moshTick * 0.37);
+  float blockRandB = hash21(blockId * 1.7 + moshTick * 0.91);
 
-  // Scanlines subtis e vinheta.
-  float scanline = 0.94 + 0.06 * sin(uv.y * u_resolution.y * 1.1);
+  // Em anomalia os blocos arrastam e derretem o fotograma anterior pelo ecrã.
+  vec2 blockVel = vec2(blockRandA - 0.5, (blockRandB - 0.55) * 0.7) * (0.004 + glitch * 0.038 + u_mid * 0.014);
+  vec3 prevCol = texture(u_prevFrame, clamp(uv + blockVel, 0.0, 1.0)).rgb;
+
+  // Quantização discreta nas bordas dos macroblocos durante glitches intensos.
+  float quantGate = step(0.55, glitch) * step(0.72, blockRandA);
+  prevCol = mix(prevCol, floor(prevCol * 6.0) / 6.0, quantGate * 0.45);
+
+  // Persistência: quase nula em NORMAL (imagem nítida) e alta em ANOMALY (rasto datamosh).
+  float blockMask = step(1.0 - (0.15 + glitch * 0.78), blockRandB);
+  float keepPrev = mix(0.06, 0.84 + glitch * 0.11, smoothstep(0.18, 0.75, glitch) * blockMask);
+  keepPrev *= u_hasPrev;
+
+  vec3 mixed = mix(freshCol, prevCol, clamp(keepPrev, 0.0, 0.95));
+  outColor = vec4(mixed, 1.0);
+}
+`;
+
+// Passo 2 (Ecrã): apresenta o framebuffer final com scanlines, vinheta e flash sem acumular brilho.
+const DISPLAY_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+out vec4 outColor;
+
+uniform sampler2D u_frame;
+uniform vec2 u_resolution;
+uniform float u_time;
+uniform float u_severity;
+
+float hash11(float p) {
+  p = fract(p * 0.1031);
+  p *= p + 33.33;
+  p *= p + p;
+  return fract(p);
+}
+
+void main() {
+  vec3 col = texture(u_frame, v_uv).rgb;
+  float glitch = clamp(u_severity, 0.0, 1.0);
+
+  float timeStep = floor(u_time * 18.0);
+  float bandId = floor(v_uv.y * 28.0);
+  float spikeFlash = step(0.78, glitch) * step(0.90, hash11(timeStep * 13.1 + bandId));
+  col = mix(col, 1.0 - col, spikeFlash * 0.55);
+
+  float scanline = 0.95 + 0.05 * sin(v_uv.y * u_resolution.y * 1.1);
   float dist = distance(v_uv, vec2(0.5));
-  float vignette = smoothstep(0.95, 0.25, dist);
+  float vignette = smoothstep(0.98, 0.28, dist);
   col *= scanline * vignette;
 
   outColor = vec4(col, 1.0);
@@ -112,18 +169,23 @@ export class VisualEngine {
     this.mixProgress = 0;
     this.lastSwitchMs = performance.now();
 
-    this._initPipeline();
+    this.fbos = [null, null];
+    this.readIdx = 0;
+    this.hasPrevFrame = false;
+
+    this._initPipelines();
     this._createFallbackTextures();
     this.resize();
   }
 
   resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.floor(this.canvas.clientWidth * dpr);
-    const height = Math.floor(this.canvas.clientHeight * dpr);
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = Math.max(1, width);
-      this.canvas.height = Math.max(1, height);
+    const width = Math.max(1, Math.floor(this.canvas.clientWidth * dpr));
+    const height = Math.max(1, Math.floor(this.canvas.clientHeight * dpr));
+    if (this.canvas.width !== width || this.canvas.height !== height || !this.fbos[0]) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+      this._allocatePingPongFbos(width, height);
     }
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
   }
@@ -161,12 +223,13 @@ export class VisualEngine {
     this.nextIdx = loaded.length > 1 ? 1 : 0;
     this.mixProgress = 0;
     this.lastSwitchMs = performance.now();
+    this.hasPrevFrame = false;
     return loaded.length;
   }
 
   render(nowMs, telemetry, bands) {
     const gl = this.gl;
-    if (this.textures.length === 0) return;
+    if (this.textures.length === 0 || !this.fbos[0]) return;
 
     const isThrottled = telemetry.state === "THROTTLED";
     const severity = isThrottled ? Math.min(0.85, telemetry.severity ?? 0.85) : (telemetry.severity ?? 0);
@@ -188,44 +251,68 @@ export class VisualEngine {
 
     const itemA = this.textures[this.currentIdx];
     const itemB = this.textures[this.nextIdx];
+    const writeIdx = 1 - this.readIdx;
+    const readFbo = this.fbos[this.readIdx];
+    const writeFbo = this.fbos[writeIdx];
 
-    gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
+
+    // --- Passe 1: renderiza o Datamosh para o FBO de destino ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, writeFbo.fbo);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(this.moshProgram);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, itemA.tex);
-    gl.uniform1i(this.locs.texA, 0);
-    gl.uniform2f(this.locs.texASize, itemA.width, itemA.height);
+    gl.uniform1i(this.moshLocs.texA, 0);
+    gl.uniform2f(this.moshLocs.texASize, itemA.width, itemA.height);
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, itemB.tex);
-    gl.uniform1i(this.locs.texB, 1);
-    gl.uniform2f(this.locs.texBSize, itemB.width, itemB.height);
+    gl.uniform1i(this.moshLocs.texB, 1);
+    gl.uniform2f(this.moshLocs.texBSize, itemB.width, itemB.height);
 
-    gl.uniform2f(this.locs.resolution, this.canvas.width, this.canvas.height);
-    gl.uniform1f(this.locs.mix, this.mixProgress);
-    gl.uniform1f(this.locs.time, nowMs * 0.001);
-    gl.uniform1f(this.locs.severity, severity);
-    gl.uniform1f(this.locs.bass, bands.bass);
-    gl.uniform1f(this.locs.mid, bands.mid);
-    gl.uniform1f(this.locs.treble, bands.treble);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, readFbo.tex);
+    gl.uniform1i(this.moshLocs.prevFrame, 2);
+
+    gl.uniform2f(this.moshLocs.resolution, this.canvas.width, this.canvas.height);
+    gl.uniform1f(this.moshLocs.mix, this.mixProgress);
+    gl.uniform1f(this.moshLocs.time, nowMs * 0.001);
+    gl.uniform1f(this.moshLocs.severity, severity);
+    gl.uniform1f(this.moshLocs.bass, bands.bass);
+    gl.uniform1f(this.moshLocs.mid, bands.mid);
+    gl.uniform1f(this.moshLocs.treble, bands.treble);
+    gl.uniform1f(this.moshLocs.hasPrev, this.hasPrevFrame ? 1.0 : 0.0);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // --- Passe 2: apresenta o resultado final no ecrã ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(this.displayProgram);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, writeFbo.tex);
+    gl.uniform1i(this.displayLocs.frame, 0);
+    gl.uniform2f(this.displayLocs.resolution, this.canvas.width, this.canvas.height);
+    gl.uniform1f(this.displayLocs.time, nowMs * 0.001);
+    gl.uniform1f(this.displayLocs.severity, severity);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    this.readIdx = writeIdx;
+    this.hasPrevFrame = true;
   }
 
-  _initPipeline() {
+  _initPipelines() {
     const gl = this.gl;
     const vs = _compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-    const fs = _compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    const moshFs = _compileShader(gl, gl.FRAGMENT_SHADER, MOSH_FRAGMENT_SHADER);
+    const dispFs = _compileShader(gl, gl.FRAGMENT_SHADER, DISPLAY_FRAGMENT_SHADER);
 
-    const program = gl.createProgram();
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error("Erro ao ligar shaders WebGL2: " + gl.getProgramInfoLog(program));
-    }
-    this.program = program;
+    this.moshProgram = _linkProgram(gl, vs, moshFs);
+    this.displayProgram = _linkProgram(gl, vs, dispFs);
 
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -234,24 +321,64 @@ export class VisualEngine {
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 
-    const posLoc = gl.getAttribLocation(program, "a_pos");
+    const posLoc = 0;
     gl.enableVertexAttribArray(posLoc);
     gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
     this.vao = vao;
 
-    this.locs = {
-      texA: gl.getUniformLocation(program, "u_texA"),
-      texB: gl.getUniformLocation(program, "u_texB"),
-      texASize: gl.getUniformLocation(program, "u_texASize"),
-      texBSize: gl.getUniformLocation(program, "u_texBSize"),
-      resolution: gl.getUniformLocation(program, "u_resolution"),
-      mix: gl.getUniformLocation(program, "u_mix"),
-      time: gl.getUniformLocation(program, "u_time"),
-      severity: gl.getUniformLocation(program, "u_severity"),
-      bass: gl.getUniformLocation(program, "u_bass"),
-      mid: gl.getUniformLocation(program, "u_mid"),
-      treble: gl.getUniformLocation(program, "u_treble"),
+    this.moshLocs = {
+      texA: gl.getUniformLocation(this.moshProgram, "u_texA"),
+      texB: gl.getUniformLocation(this.moshProgram, "u_texB"),
+      prevFrame: gl.getUniformLocation(this.moshProgram, "u_prevFrame"),
+      texASize: gl.getUniformLocation(this.moshProgram, "u_texASize"),
+      texBSize: gl.getUniformLocation(this.moshProgram, "u_texBSize"),
+      resolution: gl.getUniformLocation(this.moshProgram, "u_resolution"),
+      mix: gl.getUniformLocation(this.moshProgram, "u_mix"),
+      time: gl.getUniformLocation(this.moshProgram, "u_time"),
+      severity: gl.getUniformLocation(this.moshProgram, "u_severity"),
+      bass: gl.getUniformLocation(this.moshProgram, "u_bass"),
+      mid: gl.getUniformLocation(this.moshProgram, "u_mid"),
+      treble: gl.getUniformLocation(this.moshProgram, "u_treble"),
+      hasPrev: gl.getUniformLocation(this.moshProgram, "u_hasPrev"),
     };
+
+    this.displayLocs = {
+      frame: gl.getUniformLocation(this.displayProgram, "u_frame"),
+      resolution: gl.getUniformLocation(this.displayProgram, "u_resolution"),
+      time: gl.getUniformLocation(this.displayProgram, "u_time"),
+      severity: gl.getUniformLocation(this.displayProgram, "u_severity"),
+    };
+  }
+
+  _allocatePingPongFbos(width, height) {
+    const gl = this.gl;
+    for (const old of this.fbos) {
+      if (old) {
+        gl.deleteFramebuffer(old.fbo);
+        gl.deleteTexture(old.tex);
+      }
+    }
+
+    this.fbos = [0, 1].map(() => {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      return { fbo, tex };
+    });
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.readIdx = 0;
+    this.hasPrevFrame = false;
   }
 
   _uploadTexture(source) {
@@ -325,4 +452,16 @@ function _compileShader(gl, type, source) {
     throw new Error("Erro no shader GLSL: " + gl.getShaderInfoLog(shader));
   }
   return shader;
+}
+
+function _linkProgram(gl, vs, fs) {
+  const program = gl.createProgram();
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.bindAttribLocation(program, 0, "a_pos");
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error("Erro ao ligar shaders WebGL2: " + gl.getProgramInfoLog(program));
+  }
+  return program;
 }
