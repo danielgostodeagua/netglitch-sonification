@@ -9,6 +9,11 @@ dependencies = [
     "websockets>=14.0",
 ]
 
+[project.optional-dependencies]
+deep = [
+    "scapy>=2.6.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",

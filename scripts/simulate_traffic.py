@@ -1,5 +1,6 @@
-"""Simulador local controlado de port scan e pico de tráfego para testar o NetGlitch."""
+"""Simulador local controlado de port scan, pico de tráfego e telemetria UDP."""
 
+import json
 import socket
 import sys
 import time
@@ -55,12 +56,46 @@ def run_traffic_spike(duration_s: float = 2.5) -> None:
     print("Simulação de TRAFFIC_SPIKE terminada.")
 
 
+def run_udp_telemetry(host: str = "127.0.0.1", port: int = 9000) -> None:
+    """Envia sequência Normal -> Anomalia -> Recuperação em JSON via UDP (Abordagem B)."""
+    print(f"A enviar telemetria UDP (Abordagem B) para {host}:{port}...")
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    phases = [
+        ("NORMAL", 12, 8_000.0, 18.0, 0, 0),
+        ("PORT_SCAN", 15, 35_000.0, 120.0, 16, 8),
+        ("SPIKE", 15, 1_200_000.0, 950.0, 2, 0),
+        ("RECOVERY", 15, 7_500.0, 15.0, 0, 0),
+    ]
+    try:
+        for label, steps, bps, pps, new_ports, syn_count in phases:
+            print(f"  -> fase {label}")
+            for _ in range(steps):
+                payload = json.dumps(
+                    {
+                        "t_capture_ms": int(time.time() * 1000),
+                        "bytes_per_sec": bps,
+                        "packets_per_sec": pps,
+                        "active_connections": 20 + new_ports,
+                        "unique_local_ports": 12 + new_ports,
+                        "new_ports": new_ports,
+                        "syn_like_connections": syn_count,
+                    }
+                ).encode("utf-8")
+                sock.sendto(payload, (host, port))
+                time.sleep(0.15)
+    finally:
+        sock.close()
+    print("Simulação UDP terminada.")
+
+
 if __name__ == "__main__":
     mode = sys.argv[1].lower() if len(sys.argv) > 1 else ""
     if mode == "scan":
         run_port_scan()
     elif mode == "spike":
         run_traffic_spike()
+    elif mode == "udp":
+        run_udp_telemetry()
     else:
-        print("Uso: uv run python scripts/simulate_traffic.py [scan|spike]")
+        print("Uso: uv run python scripts/simulate_traffic.py [scan|spike|udp]")
         sys.exit(1)

@@ -12,7 +12,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
 from backend.detector import AnomalyDetector
-from backend.sensor import NetworkSampler
+from backend.sources import PsutilSource, TelemetrySource, start_source_with_fallback
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -69,11 +69,16 @@ def build_static_response(raw_path: str, frontend_dir: Path = FRONTEND_DIR) -> R
 class TelemetryHub:
     """Gere clientes WebSocket, amostragem, deteção e throttling."""
 
-    def __init__(self, interval_s: float = 0.15, throttle_interval_s: float = 0.30) -> None:
+    def __init__(
+        self,
+        interval_s: float = 0.15,
+        throttle_interval_s: float = 0.30,
+        source: TelemetrySource | None = None,
+    ) -> None:
         self.interval_s = interval_s
         self.throttle_interval_s = throttle_interval_s
         self.clients: set[ServerConnection] = set()
-        self.sampler = NetworkSampler()
+        self.source: TelemetrySource = source or PsutilSource()
         self.detector = AnomalyDetector()
         self._seq = 0
         self._last_broadcast_s = 0.0
@@ -96,7 +101,7 @@ class TelemetryHub:
     async def stream_loop(self) -> None:
         while True:
             await asyncio.sleep(self.interval_s)
-            snap = self.sampler.sample()
+            snap = self.source.sample()
             result = self.detector.evaluate(snap)
 
             now_s = time.monotonic()
@@ -120,6 +125,7 @@ class TelemetryHub:
                     "new_ports": snap.new_ports,
                     "syn_like_connections": snap.syn_like_connections,
                     "cpu_percent": snap.cpu_percent,
+                    "source": self.source.source_name,
                     "state": result.state,
                     "anomaly_type": result.anomaly_type,
                     "severity": result.severity,
@@ -131,17 +137,38 @@ class TelemetryHub:
             broadcast(self.clients, payload)
 
 
-async def run_server(host: str, port: int, interval_ms: int) -> None:
-    hub = TelemetryHub(interval_s=max(0.05, interval_ms / 1000.0))
-    async with serve(
-        hub.ws_handler,
-        host,
-        port,
-        process_request=hub.process_request,
-        max_queue=4,
-    ):
-        print(f"NetGlitch ativo em http://{host}:{port}  (WebSocket: ws://{host}:{port}/ws)")
-        await hub.stream_loop()
+async def run_server(
+    host: str,
+    port: int,
+    interval_ms: int,
+    source_mode: str = "psutil",
+    udp_host: str = "127.0.0.1",
+    udp_port: int = 9000,
+    iface: str | None = None,
+) -> None:
+    source = await start_source_with_fallback(
+        source_mode,
+        udp_host=udp_host,
+        udp_port=udp_port,
+        iface=iface,
+    )
+    hub = TelemetryHub(interval_s=max(0.05, interval_ms / 1000.0), source=source)
+    try:
+        async with serve(
+            hub.ws_handler,
+            host,
+            port,
+            process_request=hub.process_request,
+            max_queue=4,
+        ):
+            extra = f" | UDP {udp_host}:{udp_port}" if source.source_name == "udp" else ""
+            print(
+                f"NetGlitch ativo em http://{host}:{port}  "
+                f"(WebSocket: ws://{host}:{port}/ws | fonte: {source.source_name}{extra})"
+            )
+            await hub.stream_loop()
+    finally:
+        await source.stop()
 
 
 def parse_args() -> argparse.Namespace:
@@ -149,12 +176,31 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1", help="Endereço de escuta (padrão: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Porta HTTP/WS (padrão: 8000)")
     parser.add_argument("--interval-ms", type=int, default=150, help="Intervalo de amostragem em ms")
+    parser.add_argument(
+        "--source",
+        choices=("psutil", "udp", "scapy"),
+        default="psutil",
+        help="Fonte de telemetria (psutil, udp ou scapy opcional)",
+    )
+    parser.add_argument("--udp-host", default="127.0.0.1", help="IP de escuta UDP (modo udp)")
+    parser.add_argument("--udp-port", type=int, default=9000, help="Porta UDP (modo udp)")
+    parser.add_argument("--iface", default=None, help="Interface de rede opcional (modo scapy)")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
     try:
-        asyncio.run(run_server(args.host, args.port, args.interval_ms))
+        asyncio.run(
+            run_server(
+                args.host,
+                args.port,
+                args.interval_ms,
+                source_mode=args.source,
+                udp_host=args.udp_host,
+                udp_port=args.udp_port,
+                iface=args.iface,
+            )
+        )
     except KeyboardInterrupt:
         print("\nServidor terminado.")
