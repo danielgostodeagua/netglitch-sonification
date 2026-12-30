@@ -5,6 +5,7 @@ import asyncio
 from http import HTTPStatus
 import json
 from pathlib import Path
+import sys
 import time
 
 from websockets.asyncio.server import ServerConnection, broadcast, serve
@@ -12,6 +13,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
 from backend.detector import AnomalyDetector
+from backend.sensor import list_interfaces
 from backend.sources import PsutilSource, TelemetrySource, start_source_with_fallback
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -119,6 +121,8 @@ class TelemetryHub:
                     "t_capture_ms": snap.timestamp_ms,
                     "t_send_ms": int(time.time() * 1000),
                     "bytes_per_sec": round(snap.bytes_per_sec, 2),
+                    "rx_bytes_per_sec": round(snap.rx_bytes_per_sec, 2),
+                    "tx_bytes_per_sec": round(snap.tx_bytes_per_sec, 2),
                     "packets_per_sec": round(snap.packets_per_sec, 2),
                     "active_connections": snap.active_connections,
                     "unique_local_ports": snap.unique_local_ports,
@@ -128,6 +132,7 @@ class TelemetryHub:
                     "source": self.source.source_name,
                     "state": result.state,
                     "anomaly_type": result.anomaly_type,
+                    "direction": result.direction,
                     "severity": result.severity,
                     "baseline_bytes_per_sec": result.baseline_bytes_per_sec,
                     "baseline_packets_per_sec": result.baseline_packets_per_sec,
@@ -162,6 +167,8 @@ async def run_server(
             max_queue=4,
         ):
             extra = f" | UDP {udp_host}:{udp_port}" if source.source_name == "udp" else ""
+            if iface and source.source_name != "udp":
+                extra += f" | iface: {iface}"
             print(
                 f"NetGlitch ativo em http://{host}:{port}  "
                 f"(WebSocket: ws://{host}:{port}/ws | fonte: {source.source_name}{extra})"
@@ -184,12 +191,25 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--udp-host", default="127.0.0.1", help="IP de escuta UDP (modo udp)")
     parser.add_argument("--udp-port", type=int, default=9000, help="Porta UDP (modo udp)")
-    parser.add_argument("--iface", default=None, help="Interface de rede opcional (modo scapy)")
+    parser.add_argument(
+        "--iface",
+        default=None,
+        help="Interface de rede opcional (ex.: WiFi, Ethernet) para psutil e scapy",
+    )
+    parser.add_argument(
+        "--list-ifaces",
+        action="store_true",
+        help="Lista as interfaces de rede disponíveis e termina",
+    )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
+    if args.list_ifaces:
+        for name in list_interfaces():
+            print(name)
+        sys.exit(0)
     try:
         asyncio.run(
             run_server(
@@ -202,5 +222,8 @@ if __name__ == "__main__":
                 iface=args.iface,
             )
         )
+    except ValueError as exc:
+        print(f"[ERRO] {exc}", file=sys.stderr)
+        sys.exit(1)
     except KeyboardInterrupt:
         print("\nServidor terminado.")

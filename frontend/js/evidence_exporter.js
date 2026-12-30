@@ -10,12 +10,16 @@ const CSV_COLUMNS = [
   "fps",
   "cpu_percent",
   "bytes_per_sec",
+  "rx_bytes_per_sec",
+  "tx_bytes_per_sec",
   "packets_per_sec",
   "active_connections",
   "unique_local_ports",
   "new_ports",
+  "source",
   "state",
   "anomaly_type",
+  "direction",
   "severity",
 ];
 

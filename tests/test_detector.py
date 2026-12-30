@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
+import pytest
+
 from backend.detector import AnomalyDetector, DetectorConfig
-from backend.sensor import NetworkSnapshot
+from backend.sensor import NetworkSampler, NetworkSnapshot, list_interfaces
 from backend.server import build_static_response
 
 
@@ -14,6 +16,8 @@ def _snap(
     unique_local_ports: int = 8,
     syn_like_connections: int = 0,
     new_ports: int = 0,
+    rx_bytes_per_sec: float = 0.0,
+    tx_bytes_per_sec: float = 0.0,
 ) -> NetworkSnapshot:
     return NetworkSnapshot(
         timestamp_ms=1_700_000_000_000,
@@ -24,6 +28,8 @@ def _snap(
         unique_local_ports=unique_local_ports,
         syn_like_connections=syn_like_connections,
         new_ports=new_ports,
+        rx_bytes_per_sec=rx_bytes_per_sec,
+        tx_bytes_per_sec=tx_bytes_per_sec,
     )
 
 
@@ -111,3 +117,35 @@ def test_static_response_blocks_path_traversal(tmp_path: Path) -> None:
 
     missing = build_static_response("/nao-existe.js", frontend_dir=tmp_path)
     assert missing.status_code == 404
+
+
+def test_direction_distinguishes_rx_tx_and_balanced_spikes() -> None:
+    detector = AnomalyDetector()
+    _warm_normal(detector, samples=10)
+
+    rx_spike = detector.evaluate(
+        _snap(bytes_per_sec=910_000.0, packets_per_sec=700.0, rx_bytes_per_sec=900_000.0, tx_bytes_per_sec=10_000.0)
+    )
+    assert rx_spike.state == "ANOMALY"
+    assert rx_spike.direction == "RX"
+
+    tx_spike = detector.evaluate(
+        _snap(bytes_per_sec=910_000.0, packets_per_sec=700.0, rx_bytes_per_sec=10_000.0, tx_bytes_per_sec=900_000.0)
+    )
+    assert tx_spike.state == "ANOMALY"
+    assert tx_spike.direction == "TX"
+
+    balanced = detector.evaluate(
+        _snap(bytes_per_sec=1_000_000.0, packets_per_sec=750.0, rx_bytes_per_sec=500_000.0, tx_bytes_per_sec=500_000.0)
+    )
+    assert balanced.state == "ANOMALY"
+    assert balanced.direction == "BALANCED"
+
+
+def test_list_interfaces_and_invalid_iface_raises() -> None:
+    ifaces = list_interfaces()
+    assert isinstance(ifaces, list)
+    assert len(ifaces) > 0
+
+    with pytest.raises(ValueError, match="não encontrada"):
+        NetworkSampler(iface="interface-inexistente-xyz")

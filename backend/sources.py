@@ -24,9 +24,10 @@ class TelemetrySource(Protocol):
 class PsutilSource:
     """Abordagem A portátil: leitura local de contadores e sockets via psutil."""
 
-    def __init__(self, source_name: str = "psutil") -> None:
+    def __init__(self, source_name: str = "psutil", iface: str | None = None) -> None:
         self.source_name = source_name
-        self._sampler = NetworkSampler()
+        self.iface = iface
+        self._sampler = NetworkSampler(iface=iface)
 
     async def start(self) -> None:
         pass
@@ -111,16 +112,22 @@ class UdpTelemetrySource:
         new_ports = self._pending_new_ports
         self._pending_new_ports = 0
         t_capture = int(data.get("t_capture_ms", self._last_rx_wall_ms or now_ms))
+        rx_bps = max(0.0, float(data.get("rx_bytes_per_sec", 0.0)))
+        tx_bps = max(0.0, float(data.get("tx_bytes_per_sec", 0.0)))
+        raw_total = data.get("bytes_per_sec")
+        total_bps = max(0.0, float(raw_total)) if raw_total is not None else (rx_bps + tx_bps)
         return NetworkSnapshot(
             timestamp_ms=t_capture,
             monotonic_s=now_s,
-            bytes_per_sec=max(0.0, float(data.get("bytes_per_sec", 0.0))),
+            bytes_per_sec=total_bps,
             packets_per_sec=max(0.0, float(data.get("packets_per_sec", 0.0))),
             active_connections=max(0, int(data.get("active_connections", 0))),
             unique_local_ports=max(0, int(data.get("unique_local_ports", 0))),
             syn_like_connections=max(0, int(data.get("syn_like_connections", 0))),
             new_ports=new_ports,
             cpu_percent=cpu_pct,
+            rx_bytes_per_sec=rx_bps,
+            tx_bytes_per_sec=tx_bps,
         )
 
     async def stop(self) -> None:
@@ -232,10 +239,10 @@ async def start_source_with_fallback(
         except Exception as exc:
             print(f"[AVISO] Scapy indisponível ({exc}); a usar fallback automático para psutil.")
             await scapy_src.stop()
-            ps_src = PsutilSource(source_name="psutil-fallback")
+            ps_src = PsutilSource(source_name="psutil-fallback", iface=iface)
             await ps_src.start()
             return ps_src
 
-    ps_src = PsutilSource()
+    ps_src = PsutilSource(iface=iface)
     await ps_src.start()
     return ps_src

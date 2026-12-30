@@ -25,6 +25,8 @@ const elFps = document.getElementById("metric-fps");
 const elLatency = document.getElementById("metric-latency");
 const elBytes = document.getElementById("metric-bytes");
 const elPps = document.getElementById("metric-pps");
+const elRx = document.getElementById("metric-rx");
+const elTx = document.getElementById("metric-tx");
 const elConns = document.getElementById("metric-conns");
 const elCpu = document.getElementById("metric-cpu");
 const elWsStatus = document.getElementById("ws-status");
@@ -174,12 +176,16 @@ function recordTelemetrySample(data, nowBrowserMs, latencyMs) {
     fps: currentFps,
     cpu_percent: data.cpu_percent ?? 0,
     bytes_per_sec: data.bytes_per_sec ?? 0,
+    rx_bytes_per_sec: data.rx_bytes_per_sec ?? 0,
+    tx_bytes_per_sec: data.tx_bytes_per_sec ?? 0,
     packets_per_sec: data.packets_per_sec ?? 0,
     active_connections: data.active_connections ?? 0,
     unique_local_ports: data.unique_local_ports ?? 0,
     new_ports: data.new_ports ?? 0,
+    source: data.source ?? "psutil",
     state: data.state ?? "UNKNOWN",
     anomaly_type: data.anomaly_type ?? "NONE",
+    direction: data.direction ?? "NONE",
     severity: data.severity ?? 0,
   });
   if (telemetryRecords.length > MAX_TELEMETRY_RECORDS) {
@@ -202,15 +208,19 @@ function updateBadge(state) {
 function updateHud(data, latencyMs) {
   updateBadge(data.state);
   const pct = Math.round((data.severity ?? 0) * 100);
-  elAnomaly.textContent = data.anomaly_type ?? "NONE";
+  const dir = data.direction && data.direction !== "NONE" ? ` (${data.direction})` : "";
+  const anomalyLabel = `${data.anomaly_type ?? "NONE"}${dir}`;
+  elAnomaly.textContent = anomalyLabel;
   elSeverity.textContent = `${pct}%`;
   elSeverityBar.style.width = `${pct}%`;
   elLatency.textContent = `${latencyMs} ms`;
   elBytes.textContent = formatBytesRate(data.bytes_per_sec ?? 0);
   elPps.textContent = (data.packets_per_sec ?? 0).toFixed(1);
+  elRx.textContent = formatBytesRate(data.rx_bytes_per_sec ?? 0);
+  elTx.textContent = formatBytesRate(data.tx_bytes_per_sec ?? 0);
   elConns.textContent = `${data.active_connections ?? 0} / ${data.unique_local_ports ?? 0}`;
   elCpu.textContent = `${(data.cpu_percent ?? 0).toFixed(1)}%`;
-  recordStateTransition(data.state, data.anomaly_type ?? "NONE", pct);
+  recordStateTransition(data.state, anomalyLabel, pct);
 }
 
 function recordStateTransition(state, anomalyType, severityPct) {

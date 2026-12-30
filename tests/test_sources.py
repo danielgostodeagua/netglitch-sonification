@@ -18,10 +18,11 @@ def test_udp_source_receives_external_telemetry_and_expires_when_stale() -> None
                 # Pacote inválido não pode derrubar o recetor.
                 sender.sendto(b"{not-json", ("127.0.0.1", source.bound_port))
 
-                # Pacote válido simulando telemetria externa (ex.: ESP32).
+                # Pacote válido simulando telemetria externa (ex.: ESP32) com RX/TX.
                 msg = json.dumps(
                     {
-                        "bytes_per_sec": 950_000.0,
+                        "rx_bytes_per_sec": 850_000.0,
+                        "tx_bytes_per_sec": 100_000.0,
                         "packets_per_sec": 820.0,
                         "active_connections": 25,
                         "unique_local_ports": 18,
@@ -34,6 +35,8 @@ def test_udp_source_receives_external_telemetry_and_expires_when_stale() -> None
 
                 snap = source.sample()
                 assert snap.bytes_per_sec == 950_000.0
+                assert snap.rx_bytes_per_sec == 850_000.0
+                assert snap.tx_bytes_per_sec == 100_000.0
                 assert snap.packets_per_sec == 820.0
                 assert snap.new_ports == 14
                 assert snap.syn_like_connections == 7

@@ -21,35 +21,60 @@ class NetworkSnapshot:
     syn_like_connections: int
     new_ports: int = 0
     cpu_percent: float = 0.0
+    rx_bytes_per_sec: float = 0.0
+    tx_bytes_per_sec: float = 0.0
+
+
+def list_interfaces() -> list[str]:
+    """Devolve a lista ordenada de interfaces de rede conhecidas pelo psutil."""
+    return sorted(psutil.net_io_counters(pernic=True).keys())
+
+
+def _read_io_counters(iface: str | None) -> tuple[int, int, int, int]:
+    """Devolve (bytes_recv, bytes_sent, packets_recv, packets_sent)."""
+    if iface is None:
+        c = psutil.net_io_counters()
+        return c.bytes_recv, c.bytes_sent, c.packets_recv, c.packets_sent
+
+    per_nic = psutil.net_io_counters(pernic=True)
+    if iface not in per_nic:
+        available = ", ".join(sorted(per_nic.keys()))
+        raise ValueError(f"Interface '{iface}' não encontrada. Disponíveis: {available}")
+    c = per_nic[iface]
+    return c.bytes_recv, c.bytes_sent, c.packets_recv, c.packets_sent
 
 
 class NetworkSampler:
-    """Calcula taxas de rede por intervalo usando contadores cumulativos do SO."""
+    """Calcula taxas de rede (total, RX e TX) usando contadores cumulativos do SO."""
 
-    def __init__(self) -> None:
+    def __init__(self, iface: str | None = None) -> None:
+        self.iface = iface
         self._process = psutil.Process()
         self._process.cpu_percent(interval=None)
-        counters = psutil.net_io_counters()
+        rx_b, tx_b, rx_p, tx_p = _read_io_counters(self.iface)
         self._prev_time_s = time.monotonic()
-        self._prev_bytes = counters.bytes_sent + counters.bytes_recv
-        self._prev_packets = counters.packets_sent + counters.packets_recv
+        self._prev_rx_bytes = rx_b
+        self._prev_tx_bytes = tx_b
+        self._prev_packets = rx_p + tx_p
         _, _, _, self._prev_ports = _read_connection_stats()
 
     def sample(self) -> NetworkSnapshot:
         """Recolhe um novo snapshot com taxas desde a última amostragem."""
         now_ms = int(time.time() * 1000)
         now_s = time.monotonic()
-        counters = psutil.net_io_counters()
+        rx_b, tx_b, rx_p, tx_p = _read_io_counters(self.iface)
 
-        total_bytes = counters.bytes_sent + counters.bytes_recv
-        total_packets = counters.packets_sent + counters.packets_recv
+        total_packets = rx_p + tx_p
         dt = max(now_s - self._prev_time_s, 1e-6)
 
-        bytes_per_sec = max(0.0, (total_bytes - self._prev_bytes) / dt)
+        rx_bytes_per_sec = max(0.0, (rx_b - self._prev_rx_bytes) / dt)
+        tx_bytes_per_sec = max(0.0, (tx_b - self._prev_tx_bytes) / dt)
+        bytes_per_sec = rx_bytes_per_sec + tx_bytes_per_sec
         packets_per_sec = max(0.0, (total_packets - self._prev_packets) / dt)
 
         self._prev_time_s = now_s
-        self._prev_bytes = total_bytes
+        self._prev_rx_bytes = rx_b
+        self._prev_tx_bytes = tx_b
         self._prev_packets = total_packets
 
         active_connections, unique_ports, syn_like, current_ports = _read_connection_stats()
@@ -66,6 +91,8 @@ class NetworkSampler:
             syn_like_connections=syn_like,
             new_ports=new_ports,
             cpu_percent=round(self._process.cpu_percent(interval=None), 1),
+            rx_bytes_per_sec=rx_bytes_per_sec,
+            tx_bytes_per_sec=tx_bytes_per_sec,
         )
 
 
@@ -87,17 +114,18 @@ def _read_connection_stats() -> tuple[int, int, int, set[int]]:
     return len(connections), len(local_ports), syn_like, local_ports
 
 
-def main(interval: float = 0.5, limit: int | None = None) -> None:
+def main(interval: float = 0.5, limit: int | None = None, iface: str | None = None) -> None:
     """Executa leitura simples em terminal para verificação rápida."""
-    sampler = NetworkSampler()
+    sampler = NetworkSampler(iface=iface)
     count = 0
     try:
         while limit is None or count < limit:
             time.sleep(interval)
             snap = sampler.sample()
             print(
-                f"bytes/s={snap.bytes_per_sec:10.1f}  "
-                f"packets/s={snap.packets_per_sec:7.1f}  "
+                f"rx={snap.rx_bytes_per_sec:10.1f}  "
+                f"tx={snap.tx_bytes_per_sec:10.1f}  "
+                f"pps={snap.packets_per_sec:7.1f}  "
                 f"conns={snap.active_connections:4d}  "
                 f"ports={snap.unique_local_ports:4d}  "
                 f"new_ports={snap.new_ports:3d}"
@@ -109,4 +137,5 @@ def main(interval: float = 0.5, limit: int | None = None) -> None:
 
 if __name__ == "__main__":
     sample_limit = int(sys.argv[1]) if len(sys.argv) > 1 else None
-    main(limit=sample_limit)
+    iface_arg = sys.argv[2] if len(sys.argv) > 2 else None
+    main(limit=sample_limit, iface=iface_arg)

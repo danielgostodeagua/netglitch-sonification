@@ -38,6 +38,9 @@ class DetectorResult:
     severity: float
     baseline_bytes_per_sec: float
     baseline_packets_per_sec: float
+    direction: str = "NONE"
+    baseline_rx_bytes_per_sec: float = 0.0
+    baseline_tx_bytes_per_sec: float = 0.0
 
 
 class AnomalyDetector:
@@ -46,15 +49,20 @@ class AnomalyDetector:
     def __init__(self, config: DetectorConfig | None = None) -> None:
         self.cfg = config or DetectorConfig()
         self._bytes_window: deque[float] = deque(maxlen=self.cfg.window_size)
+        self._rx_window: deque[float] = deque(maxlen=self.cfg.window_size)
+        self._tx_window: deque[float] = deque(maxlen=self.cfg.window_size)
         self._packets_window: deque[float] = deque(maxlen=self.cfg.window_size)
         self._new_ports_window: deque[int] = deque(maxlen=self.cfg.port_rate_window)
         self._severity = 0.0
         self._state = "NORMAL"
         self._last_anomaly_type = "NONE"
+        self._last_direction = "NONE"
 
     def evaluate(self, snap: NetworkSnapshot) -> DetectorResult:
         """Classifica o snapshot atual e atualiza severidade e baseline."""
         base_bps, std_bps = _mean_std(self._bytes_window)
+        base_rx, _ = _mean_std(self._rx_window)
+        base_tx, _ = _mean_std(self._tx_window)
         base_pps, std_pps = _mean_std(self._packets_window)
 
         self._new_ports_window.append(snap.new_ports)
@@ -79,6 +87,10 @@ class AnomalyDetector:
         anomaly_type = _classify_anomaly_type(spike_score, port_score, is_flood)
         if anomaly_type != "NONE":
             self._last_anomaly_type = anomaly_type
+            if anomaly_type in ("TRAFFIC_SPIKE", "COMBINED", "FLOOD"):
+                self._last_direction = _classify_direction(snap.rx_bytes_per_sec, snap.tx_bytes_per_sec)
+            else:
+                self._last_direction = "NONE"
 
         if is_flood:
             self._state = "THROTTLED"
@@ -87,12 +99,15 @@ class AnomalyDetector:
         elif self._state in ("ANOMALY", "THROTTLED") and self._severity <= self.cfg.anomaly_exit_severity:
             self._state = "NORMAL"
             self._last_anomaly_type = "NONE"
+            self._last_direction = "NONE"
         elif self._state == "THROTTLED" and not is_flood:
             self._state = "ANOMALY"
 
         # Só alimenta o baseline de tráfego em estado NORMAL.
         if self._state == "NORMAL":
             self._bytes_window.append(snap.bytes_per_sec)
+            self._rx_window.append(snap.rx_bytes_per_sec)
+            self._tx_window.append(snap.tx_bytes_per_sec)
             self._packets_window.append(snap.packets_per_sec)
 
         return DetectorResult(
@@ -101,6 +116,9 @@ class AnomalyDetector:
             severity=round(self._severity, 4),
             baseline_bytes_per_sec=round(base_bps, 2),
             baseline_packets_per_sec=round(base_pps, 2),
+            direction=self._last_direction if self._state != "NORMAL" else "NONE",
+            baseline_rx_bytes_per_sec=round(base_rx, 2),
+            baseline_tx_bytes_per_sec=round(base_tx, 2),
         )
 
     def _compute_spike_score(
@@ -185,3 +203,13 @@ def _classify_anomaly_type(spike_score: float, port_score: float, is_flood: bool
     if has_spike:
         return "TRAFFIC_SPIKE"
     return "NONE"
+
+
+def _classify_direction(rx_bps: float, tx_bps: float) -> str:
+    if rx_bps <= 0.0 and tx_bps <= 0.0:
+        return "NONE"
+    if tx_bps >= rx_bps * 1.8:
+        return "TX"
+    if rx_bps >= tx_bps * 1.8:
+        return "RX"
+    return "BALANCED"
