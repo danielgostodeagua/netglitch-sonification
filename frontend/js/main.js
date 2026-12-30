@@ -13,6 +13,8 @@ const sparkCtx = sparkCanvas.getContext("2d");
 
 const hud = document.getElementById("hud");
 const brandDot = document.getElementById("brand-dot");
+const chordTag = document.getElementById("chord-tag");
+const sourceTag = document.getElementById("source-tag");
 const toggleHudBtn = document.getElementById("toggle-hud-btn");
 const stateBadge = document.getElementById("state-badge");
 const folderInput = document.getElementById("folder-input");
@@ -86,12 +88,12 @@ const sparkSev = [];
 
 function toggleHud() {
   const collapsed = hud.classList.toggle("collapsed");
-  toggleHudBtn.textContent = collapsed ? "+" : "–";
+  toggleHudBtn.textContent = collapsed ? "[+]" : "[–]";
 }
 
 async function toggleAudio() {
   const active = await audioEngine.toggle();
-  audioBtn.textContent = active ? "Silenciar" : "Áudio";
+  audioBtn.textContent = active ? "MUTE" : "ÁUDIO";
   audioBtn.classList.toggle("active", active);
 }
 
@@ -175,8 +177,8 @@ async function handleFiles(fileList) {
   const count = await visualEngine.loadImageFiles(fileList);
   imagesStatus.textContent =
     count > 0
-      ? `${count} imagem(ns) local(is) carregada(s)`
-      : "Nenhuma imagem válida encontrada (modo procedural)";
+      ? `${count} imagem(ns) local(is)`
+      : "Nenhuma imagem válida (padrões base)";
 }
 
 function resizeSparkline() {
@@ -207,8 +209,8 @@ function drawSparkline() {
   const h = sparkCanvas.height;
   sparkCtx.clearRect(0, 0, w, h);
 
-  // Grelha horizontal subtil.
-  sparkCtx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+  // Grelha horizontal austera.
+  sparkCtx.strokeStyle = "#1c1c1c";
   sparkCtx.lineWidth = 1;
   for (let row = 1; row < 3; row++) {
     const y = (h * row) / 3;
@@ -235,7 +237,7 @@ function drawSparkline() {
   }
   sparkCtx.lineTo(w, h);
   sparkCtx.closePath();
-  sparkCtx.fillStyle = "rgba(255, 46, 99, 0.22)";
+  sparkCtx.fillStyle = "rgba(255, 42, 31, 0.24)";
   sparkCtx.fill();
 
   const drawLine = (values, color, fillColor) => {
@@ -248,7 +250,7 @@ function drawSparkline() {
       else sparkCtx.lineTo(x, y);
     }
     sparkCtx.strokeStyle = color;
-    sparkCtx.lineWidth = 2;
+    sparkCtx.lineWidth = 1.6;
     sparkCtx.stroke();
 
     if (fillColor) {
@@ -260,8 +262,8 @@ function drawSparkline() {
     }
   };
 
-  drawLine(sparkRx, "#22d3ee", "rgba(34, 211, 238, 0.14)");
-  drawLine(sparkTx, "#f59e0b", null);
+  drawLine(sparkRx, "#eaeaea", "rgba(234, 234, 234, 0.10)");
+  drawLine(sparkTx, "#d97706", null);
 }
 
 function connectWebSocket() {
@@ -347,6 +349,7 @@ function updateBadge(state) {
   stateBadge.className = "badge";
   const isAlert = state === "ANOMALY" || state === "THROTTLED";
   brandDot.classList.toggle("alert", isAlert);
+  elSeverityBar.classList.toggle("alert", isAlert);
   if (state === "NORMAL") stateBadge.classList.add("badge-normal");
   else if (state === "ANOMALY") stateBadge.classList.add("badge-anomaly");
   else if (state === "THROTTLED") stateBadge.classList.add("badge-throttled");
@@ -355,11 +358,11 @@ function updateBadge(state) {
 
 function updatePerfText() {
   const latTxt = lastLatencyMs === null ? "-- ms" : `${lastLatencyMs} ms`;
-  elPerf.textContent = `${currentFps} · ${latTxt}`;
+  elPerf.textContent = `${currentFps} / ${latTxt}`;
 }
 
 function updateCpuWsText() {
-  elCpuWs.textContent = `${lastCpuPct.toFixed(1)}% · ${wsStatusLabel}`;
+  elCpuWs.textContent = `${lastCpuPct.toFixed(1)}% / ${wsStatusLabel}`;
 }
 
 function updateHud(data) {
@@ -393,6 +396,12 @@ function updateHud(data) {
   elEntropy.textContent = `${(data.port_entropy ?? 0).toFixed(2)} bits`;
   elIdsRule.textContent = data.ids_rule ?? "NONE";
   elIdsReason.textContent = data.ids_reason ?? "";
+  if (sourceTag && data.source) {
+    sourceTag.textContent = String(data.source).toUpperCase();
+  }
+  if (chordTag) {
+    chordTag.textContent = `ACORDE: ${audioEngine.getCurrentChordName()}`;
+  }
 
   const logDetail =
     data.ids_rule && data.ids_rule !== "NONE"

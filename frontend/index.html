@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NetGlitch — Sonificação Passiva de Rede</title>
+  <title>NETGLITCH</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <canvas id="gl-canvas"></canvas>
 
   <div id="drop-overlay" class="drop-overlay hidden">
-    Larga aqui imagens ou uma pasta para carregar no motor visual
+    LARGA IMAGENS OU PASTA LOCAL
   </div>
 
   <aside id="hud" class="hud">
@@ -18,40 +18,44 @@
       <div class="brand">
         <span id="brand-dot" class="brand-dot"></span>
         <h1>NETGLITCH</h1>
+        <span id="source-tag" class="source-tag mono">PSUTIL</span>
       </div>
       <div class="header-actions">
         <span id="state-badge" class="badge badge-disconnected">DISCONNECTED</span>
-        <button id="toggle-hud-btn" class="btn-icon" title="Ocultar / Mostrar painel (H)">–</button>
+        <button id="toggle-hud-btn" class="btn-icon mono" title="Ocultar / Mostrar painel (H)">[–]</button>
       </div>
     </header>
 
     <div id="hud-body" class="hud-body">
       <section class="controls controls-3">
-        <label class="btn" for="folder-input" title="Carregar pasta local de imagens">Pasta</label>
+        <label class="btn" for="folder-input" title="Carregar pasta local de imagens">PASTA</label>
         <input id="folder-input" type="file" webkitdirectory multiple accept="image/*" hidden />
 
-        <button id="next-image-btn" class="btn" type="button" title="Próxima imagem (N)">Próxima</button>
-        <button id="audio-btn" class="btn btn-accent" type="button" title="Ativar/Silenciar áudio (M)">Áudio</button>
+        <button id="next-image-btn" class="btn" type="button" title="Próxima imagem (N)">PRÓXIMA</button>
+        <button id="audio-btn" class="btn btn-accent" type="button" title="Ativar/Silenciar áudio (M)">ÁUDIO</button>
       </section>
 
       <div class="sliders-box">
         <div class="slider-row">
-          <label for="volume-slider">Volume</label>
+          <label for="volume-slider">VOL</label>
           <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.45" />
           <span id="volume-value" class="mono">45%</span>
         </div>
         <div class="slider-row">
-          <label for="glitch-slider">Glitch</label>
+          <label for="glitch-slider">GLITCH</label>
           <input id="glitch-slider" type="range" min="0" max="1.5" step="0.05" value="1" />
           <span id="glitch-value" class="mono">100%</span>
         </div>
       </div>
 
-      <p id="images-status" class="subtext">Modo procedural (escolhe ou arrasta imagens)</p>
+      <div class="meta-strip mono">
+        <span id="images-status">4 padrões base (escolhe pasta)</span>
+        <span id="chord-tag">ACORDE: Am9</span>
+      </div>
 
       <section class="spark-panel">
         <div class="spark-header">
-          <span class="label">Tráfego ao vivo</span>
+          <span class="label">FLUXO DE REDE</span>
           <div class="legend mono">
             <span class="leg-rx">RX</span>
             <span class="leg-tx">TX</span>
@@ -64,11 +68,11 @@
       <section class="status-box">
         <div class="status-top">
           <div>
-            <span class="label">Anomalia</span>
+            <span class="label">ANOMALIA</span>
             <div id="metric-anomaly" class="value mono">NONE</div>
           </div>
           <div class="align-right">
-            <span class="label">Severidade</span>
+            <span class="label">SEVERIDADE</span>
             <div id="metric-severity" class="value mono">0%</div>
           </div>
         </div>
@@ -80,96 +84,96 @@
 
       <section class="metrics-grid">
         <div class="metric">
-          <span class="label">RX (Entrada)</span>
+          <span class="label">RX (ENTRADA)</span>
           <span id="metric-rx" class="value mono accent-rx">0 B/s</span>
         </div>
         <div class="metric">
-          <span class="label">TX (Saída)</span>
+          <span class="label">TX (SAÍDA)</span>
           <span id="metric-tx" class="value mono accent-tx">0 B/s</span>
         </div>
         <div class="metric">
-          <span class="label">Tráfego Total</span>
+          <span class="label">TOTAL</span>
           <span id="metric-bytes" class="value mono">0 B/s</span>
         </div>
         <div class="metric">
-          <span class="label">Pacotes/s</span>
+          <span class="label">PACOTES/S</span>
           <span id="metric-pps" class="value mono">0.0</span>
         </div>
         <div class="metric">
-          <span class="label">Entropia Portas</span>
+          <span class="label">ENTROPIA</span>
           <span id="metric-entropy" class="value mono">0.00 bits</span>
         </div>
         <div class="metric">
-          <span class="label">Regra IDS</span>
+          <span class="label">REGRA IDS</span>
           <span id="metric-ids-rule" class="value mono">NONE</span>
         </div>
         <div class="metric">
-          <span class="label">IP Origem</span>
+          <span class="label">IP ORIGEM</span>
           <span id="metric-src-ip" class="value mono">--</span>
         </div>
         <div class="metric">
-          <span class="label">Portas Canário</span>
+          <span class="label">CANÁRIOS</span>
           <span id="metric-canaries" class="value mono">--</span>
         </div>
         <div class="metric">
-          <span class="label">Ligações / Portas</span>
+          <span class="label">LIGAÇÕES / PORTAS</span>
           <span id="metric-conns" class="value mono">0 / 0</span>
         </div>
         <div class="metric">
-          <span class="label">Eventos</span>
+          <span class="label">EVENTOS</span>
           <span id="metric-events" class="value mono">0</span>
         </div>
         <div class="metric">
-          <span class="label">FPS / Latência</span>
-          <span id="metric-perf" class="value mono">0 · -- ms</span>
+          <span class="label">FPS / LATÊNCIA</span>
+          <span id="metric-perf" class="value mono">0 / -- ms</span>
         </div>
         <div class="metric">
           <span class="label">CPU / WS</span>
-          <span id="metric-cpu-ws" class="value mono">0.0% · A ligar</span>
+          <span id="metric-cpu-ws" class="value mono">0.0% / A ligar</span>
         </div>
       </section>
 
       <section class="fft-panel">
-        <span class="label">Espectro FFT (Graves · Médios · Agudos)</span>
-        <div class="fft-bars">
+        <span class="label">ESPECTRO FFT (GRAVES / MÉDIOS / AGUDOS)</span>
+        <div class="fft-bars mono">
           <div class="fft-col">
-            <div class="fft-track"><div id="fft-bass" class="fft-fill"></div></div>
             <span>G</span>
+            <div class="fft-track"><div id="fft-bass" class="fft-fill"></div></div>
           </div>
           <div class="fft-col">
-            <div class="fft-track"><div id="fft-mid" class="fft-fill"></div></div>
             <span>M</span>
+            <div class="fft-track"><div id="fft-mid" class="fft-fill"></div></div>
           </div>
           <div class="fft-col">
-            <div class="fft-track"><div id="fft-treble" class="fft-fill"></div></div>
             <span>A</span>
+            <div class="fft-track"><div id="fft-treble" class="fft-fill"></div></div>
           </div>
         </div>
       </section>
 
       <section class="events-panel">
-        <span class="label">Histórico Recente</span>
+        <span class="label">REGISTO DE EVENTOS</span>
         <ul id="events-list" class="events-list mono">
-          <li class="event-empty">A aguardar telemetria...</li>
+          <li class="event-empty">Sem eventos registados</li>
         </ul>
       </section>
 
       <section class="export-panel">
         <div class="export-header">
-          <span class="label">Evidências</span>
+          <span class="label">EVIDÊNCIAS</span>
           <span id="samples-count" class="subtext mono">0 amostras</span>
         </div>
         <div class="controls">
-          <button id="export-csv-btn" class="btn" type="button" disabled>Exportar CSV</button>
-          <button id="export-json-btn" class="btn" type="button" disabled>Exportar JSON</button>
+          <button id="export-csv-btn" class="btn" type="button" disabled>CSV</button>
+          <button id="export-json-btn" class="btn" type="button" disabled>JSON</button>
         </div>
       </section>
 
       <footer class="shortcuts mono">
-        <span><kbd>H</kbd> painel</span>
-        <span><kbd>M</kbd> áudio</span>
-        <span><kbd>N</kbd> imagem</span>
-        <span><kbd>F</kbd> ecrã inteiro</span>
+        <span>[H] PAINEL</span>
+        <span>[M] ÁUDIO</span>
+        <span>[N] IMAGEM</span>
+        <span>[F] ECRÃ</span>
       </footer>
     </div>
   </aside>

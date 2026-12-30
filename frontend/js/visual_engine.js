@@ -1,6 +1,6 @@
 /**
  * Motor visual WebGL2 com pipeline Ping-Pong FBO para efeito real de Datamosh,
- * deslocamento por macroblocos e aberração cromática reativa à rede e FFT.
+ * deslocamento por macroblocos e 4 composições geométricas monocromáticas de base.
  */
 
 const VERTEX_SHADER = `#version 300 es
@@ -72,20 +72,19 @@ void main() {
   vec2 uv = v_uv;
   float glitch = clamp(u_severity, 0.0, 1.0);
 
-  // Respiração subtil com os graves do áudio.
-  float pulse = 1.0 - u_bass * (0.02 + glitch * 0.04);
+  // Impulso seco com os graves do áudio.
+  float pulse = 1.0 - u_bass * (0.014 + glitch * 0.035);
   vec2 freshUv = (uv - 0.5) * pulse + 0.5;
 
-  // Deslocamento por faixas horizontais (scanline tear) em anomalias.
-  float timeStep = floor(u_time * (8.0 + glitch * 20.0));
-  float bandId = floor(freshUv.y * (16.0 + glitch * 48.0));
+  // Cortes horizontais secos em anomalias.
+  float timeStep = floor(u_time * (9.0 + glitch * 22.0));
+  float bandId = floor(freshUv.y * (20.0 + glitch * 56.0));
   float bandNoise = hash11(bandId * 17.3 + timeStep * 31.7);
-  float activeBand = step(1.0 - glitch * 0.55, bandNoise);
-  float dispX = (hash11(bandId + timeStep) - 0.5) * (0.015 + glitch * 0.18 + u_mid * 0.05) * activeBand;
-  dispX += sin(freshUv.y * 9.0 + u_time * 1.3) * (0.0015 + glitch * 0.01);
+  float activeBand = step(1.0 - glitch * 0.56, bandNoise);
+  float dispX = (hash11(bandId + timeStep) - 0.5) * (0.016 + glitch * 0.20 + u_mid * 0.05) * activeBand;
 
-  // Aberração cromática RGB na imagem de entrada.
-  float chroma = 0.0012 + glitch * 0.022 + u_treble * 0.01;
+  // Desvio cromático contido (evita aspeto néon exagerado em repouso).
+  float chroma = 0.0004 + glitch * 0.018 + u_treble * 0.007;
   vec2 baseShift = vec2(dispX, 0.0);
   float r = sampleBlended(freshUv, baseShift + vec2(chroma, 0.0)).r;
   float g = sampleBlended(freshUv, baseShift).g;
@@ -93,23 +92,20 @@ void main() {
   vec3 freshCol = vec3(r, g, b);
 
   // Vetor de movimento por macroblocos (Datamosh sobre o frame anterior).
-  vec2 blockGrid = vec2(26.0, 16.0);
+  vec2 blockGrid = vec2(30.0, 18.0);
   vec2 blockId = floor(uv * blockGrid);
-  float moshTick = floor(u_time * (4.0 + glitch * 10.0));
+  float moshTick = floor(u_time * (4.0 + glitch * 11.0));
   float blockRandA = hash21(blockId + moshTick * 0.37);
   float blockRandB = hash21(blockId * 1.7 + moshTick * 0.91);
 
-  // Em anomalia os blocos arrastam e derretem o fotograma anterior pelo ecrã.
-  vec2 blockVel = vec2(blockRandA - 0.5, (blockRandB - 0.55) * 0.7) * (0.004 + glitch * 0.038 + u_mid * 0.014);
+  vec2 blockVel = vec2(blockRandA - 0.5, (blockRandB - 0.54) * 0.72) * (0.003 + glitch * 0.038 + u_mid * 0.014);
   vec3 prevCol = texture(u_prevFrame, clamp(uv + blockVel, 0.0, 1.0)).rgb;
 
-  // Quantização discreta nas bordas dos macroblocos durante glitches intensos.
-  float quantGate = step(0.55, glitch) * step(0.72, blockRandA);
-  prevCol = mix(prevCol, floor(prevCol * 6.0) / 6.0, quantGate * 0.45);
+  float quantGate = step(0.55, glitch) * step(0.74, blockRandA);
+  prevCol = mix(prevCol, floor(prevCol * 5.0) / 5.0, quantGate * 0.45);
 
-  // Persistência: quase nula em NORMAL (imagem nítida) e alta em ANOMALY (rasto datamosh).
-  float blockMask = step(1.0 - (0.15 + glitch * 0.78), blockRandB);
-  float keepPrev = mix(0.06, 0.84 + glitch * 0.11, smoothstep(0.18, 0.75, glitch) * blockMask);
+  float blockMask = step(1.0 - (0.12 + glitch * 0.80), blockRandB);
+  float keepPrev = mix(0.04, 0.86 + glitch * 0.10, smoothstep(0.18, 0.75, glitch) * blockMask);
   keepPrev *= u_hasPrev;
 
   vec3 mixed = mix(freshCol, prevCol, clamp(keepPrev, 0.0, 0.95));
@@ -117,7 +113,7 @@ void main() {
 }
 `;
 
-// Passo 2 (Ecrã): apresenta o framebuffer final com scanlines, vinheta e flash sem acumular brilho.
+// Passo 2 (Ecrã): contraste cru, grão subtil e perda de sincronismo horizontal em picos severos.
 const DISPLAY_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
@@ -136,19 +132,26 @@ float hash11(float p) {
   return fract(p);
 }
 
+float hash21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
 void main() {
   vec3 col = texture(u_frame, v_uv).rgb;
   float glitch = clamp(u_severity, 0.0, 1.0);
 
-  float timeStep = floor(u_time * 18.0);
-  float bandId = floor(v_uv.y * 28.0);
-  float spikeFlash = step(0.78, glitch) * step(0.90, hash11(timeStep * 13.1 + bandId));
-  col = mix(col, 1.0 - col, spikeFlash * 0.55);
+  // Corte seco de luminância (estilo perda de sync de sinal) em picos extremos.
+  float timeStep = floor(u_time * 20.0);
+  float bandId = floor(v_uv.y * 36.0);
+  float hardSlice = step(0.80, glitch) * step(0.92, hash11(timeStep * 13.1 + bandId));
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, vec3(step(0.45, 1.0 - luma)), hardSlice * 0.65);
 
-  float scanline = 0.95 + 0.05 * sin(v_uv.y * u_resolution.y * 1.1);
-  float dist = distance(v_uv, vec2(0.5));
-  float vignette = smoothstep(0.98, 0.28, dist);
-  col *= scanline * vignette;
+  // Grão fino determinístico de película / osciloscópio (sem vinheta pesada).
+  float grain = (hash21(v_uv * u_resolution + fract(u_time) * 100.0) - 0.5) * 0.035;
+  col = clamp(col + grain, 0.0, 1.0);
 
   outColor = vec4(col, 1.0);
 }
@@ -248,8 +251,7 @@ export class VisualEngine {
     const baseSeverity = isThrottled ? Math.min(0.85, telemetry.severity ?? 0.85) : (telemetry.severity ?? 0);
     const severity = Math.min(1.0, baseSeverity * this.glitchIntensity);
 
-    // Troca mais rápida entre imagens da pasta durante anomalias.
-    const holdMs = Math.max(450, 4500 - severity * 3800);
+    const holdMs = Math.max(450, 5200 - severity * 4300);
     if (this.textures.length > 1) {
       const elapsed = nowMs - this.lastSwitchMs;
       this.mixProgress = Math.min(1, elapsed / holdMs);
@@ -385,7 +387,7 @@ export class VisualEngine {
       const fbo = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      gl.clearColor(0, 0, 0, 1);
+      gl.clearColor(0.02, 0.02, 0.02, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       return { fbo, tex };
     });
@@ -408,53 +410,145 @@ export class VisualEngine {
   }
 
   _createFallbackTextures() {
-    const modes = ["grid", "rings", "bars"];
-    this.textures = modes.map((mode) => {
+    this.textures = [0, 1, 2, 3].map((variant) => {
       const c = document.createElement("canvas");
-      c.width = 960;
-      c.height = 540;
+      c.width = 1280;
+      c.height = 720;
       const ctx = c.getContext("2d");
-
-      const grad = ctx.createLinearGradient(0, 0, c.width, c.height);
-      grad.addColorStop(0, "#09111f");
-      grad.addColorStop(1, "#160a24");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, c.width, c.height);
-
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.35)";
-      ctx.lineWidth = 2;
-
-      if (mode === "grid") {
-        for (let x = 0; x < c.width; x += 48) {
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, c.height);
-          ctx.stroke();
-        }
-        for (let y = 0; y < c.height; y += 48) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(c.width, y);
-          ctx.stroke();
-        }
-      } else if (mode === "rings") {
-        for (let r = 40; r < 520; r += 44) {
-          ctx.beginPath();
-          ctx.arc(c.width / 2, c.height / 2, r, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else {
-        for (let x = 36; x < c.width; x += 36) {
-          const h = 80 + ((x * 13) % 340);
-          ctx.fillStyle = x % 72 === 0 ? "rgba(255, 46, 99, 0.38)" : "rgba(34, 211, 238, 0.32)";
-          ctx.fillRect(x, (c.height - h) / 2, 18, h);
-        }
-      }
-
+      _renderDefaultPlate(ctx, c.width, c.height, variant);
       return { tex: this._uploadTexture(c), width: c.width, height: c.height };
     });
     this.currentIdx = 0;
     this.nextIdx = 1;
+  }
+}
+
+function _renderDefaultPlate(ctx, w, h, variant) {
+  ctx.fillStyle = "#060606";
+  ctx.fillRect(0, 0, w, h);
+
+  if (variant === 0) {
+    // Estratos de impulsos verticais monocromáticos (estilo matriz de sinal puro, sem texto).
+    const bands = [
+      { y: 54, bh: 112, step: 6, duty: 0.55, seed: 11, col: "#e4e4e4" },
+      { y: 192, bh: 68, step: 3, duty: 0.35, seed: 37, col: "#8a8a8a" },
+      { y: 288, bh: 164, step: 12, duty: 0.62, seed: 73, col: "#ebebeb" },
+      { y: 480, bh: 86, step: 4, duty: 0.42, seed: 109, col: "#b0b0b0" },
+      { y: 590, bh: 76, step: 8, duty: 0.5, seed: 151, col: "#dcdcdc" },
+    ];
+    let s = 0x51f3a9;
+    for (const b of bands) {
+      ctx.strokeStyle = "#1f1f1f";
+      ctx.strokeRect(360, b.y, w - 410, b.bh);
+      for (let x = 364; x < w - 54; x += b.step) {
+        s = (1664525 * (s + b.seed) + 1013904223) >>> 0;
+        const r = s / 0xffffffff;
+        if (r < b.duty) {
+          ctx.fillStyle = r < 0.08 ? "#ff2a1f" : b.col;
+          const bw = Math.max(1, Math.floor(b.step * (0.35 + (r % 0.5))));
+          ctx.fillRect(x, b.y + 4, bw, b.bh - 8);
+        }
+      }
+    }
+  } else if (variant === 1) {
+    // Planos geométricos de alto contraste.
+    ctx.fillStyle = "#121212";
+    ctx.fillRect(340, 0, w - 340, h);
+
+    const slabs = [
+      ["#080808", 380, 40, 390, 640],
+      ["#e2e2e2", 520, 96, 18, 528],
+      ["#1d1d1d", 566, 96, 280, 528],
+      ["#d8d8d8", 870, 40, 120, 310],
+      ["#2a2a2a", 870, 372, 290, 308],
+      ["#ededed", 1184, 40, 36, 640],
+    ];
+    for (const [col, x, y, sw, sh] of slabs) {
+      ctx.fillStyle = col;
+      ctx.fillRect(x, y, sw, sh);
+    }
+
+    // Feixe diagonal cortante em contraste seco.
+    ctx.fillStyle = "rgba(238, 238, 238, 0.86)";
+    ctx.beginPath();
+    ctx.moveTo(430, 680);
+    ctx.lineTo(650, 40);
+    ctx.lineTo(664, 40);
+    ctx.lineTo(444, 680);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "#333333";
+    ctx.lineWidth = 1;
+    for (let y = 40; y <= 680; y += 80) {
+      ctx.beginPath();
+      ctx.moveTo(340, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+  } else if (variant === 2) {
+    // Interferência topográfica recortada por máscaras retangulares rígidas.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(368, 56, 856, 608);
+    ctx.clip();
+
+    ctx.strokeStyle = "#dcdcdc";
+    ctx.lineWidth = 1.6;
+    for (let i = -14; i < 36; i++) {
+      ctx.beginPath();
+      const baseY = i * 24;
+      for (let x = 360; x <= w - 40; x += 8) {
+        const dx = (x - 790) * 0.008;
+        const dy = (baseY - 360) * 0.008;
+        const ridge = Math.sin(dx * dx + dy * dy * 1.4) * 34 + Math.cos(x * 0.022) * 8;
+        const py = baseY + ridge;
+        if (x === 360) ctx.moveTo(x, py);
+        else ctx.lineTo(x, py);
+      }
+      ctx.stroke();
+    }
+
+    // Recortes retangulares que interrompem o campo de linhas.
+    ctx.fillStyle = "#060606";
+    ctx.fillRect(490, 150, 210, 420);
+    ctx.fillRect(830, 240, 260, 180);
+
+    ctx.strokeStyle = "#e6e6e6";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(490, 150, 210, 420);
+    ctx.strokeStyle = "#ff2a1f";
+    ctx.strokeRect(830, 240, 260, 180);
+    ctx.restore();
+  } else {
+    // Grelha estrutural modular com meio-tom determinístico (halftone quadrado) e tensão ortogonal.
+    const cols = 16;
+    const rows = 10;
+    const ox = 368;
+    const oy = 56;
+    const cw = 53;
+    const ch = 60;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = ox + c * cw;
+        const y = oy + r * ch;
+        ctx.strokeStyle = "#1d1d1d";
+        ctx.strokeRect(x, y, cw, ch);
+
+        const wave = Math.abs(Math.sin(c * 0.48 - r * 0.62));
+        if (wave > 0.32) {
+          const sq = Math.floor((wave - 0.25) * 34);
+          ctx.fillStyle = wave > 0.93 ? "#e5e5e5" : "#9a9a9a";
+          ctx.fillRect(x + (cw - sq) / 2, y + (ch - sq) / 2, sq, sq);
+        }
+      }
+    }
+
+    // Traves ortogonais sólidas de alto contraste.
+    ctx.fillStyle = "#ebebeb";
+    ctx.fillRect(ox, oy + ch * 4, cw * cols, 6);
+    ctx.fillRect(ox + cw * 9, oy, 6, ch * rows);
   }
 }
 

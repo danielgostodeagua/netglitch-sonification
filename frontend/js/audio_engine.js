@@ -1,11 +1,17 @@
 /**
  * Motor de síntese sonora determinística (Web Audio API) + análise FFT.
- * Estética ambiente analógica/IDM (inspiração Aphex Twin SAW / Boards of Canada):
- * pads quentes com ligeiro warp de fita e micro-pulsações musicais suaves em anomalias.
+ * Progressão harmónica lenta com voice-leading suave, oscilação de fita e timbres distintos por regra Mini-IDS.
  */
 
-const AMBIENT_CHORD_HZ = [110.0, 130.81, 164.81, 246.94]; // Am9 (A2, C3, E3, B3)
-const CHIME_SCALE_HZ = [220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 659.25];
+const CHORD_PROGRESSION = [
+  { name: "Am9", notes: [110.0, 130.81, 164.81, 246.94] },     // A2, C3, E3, B3
+  { name: "Fmaj9", notes: [87.31, 130.81, 164.81, 196.0] },    // F2, C3, E3, G3
+  { name: "Dm9", notes: [73.42, 130.81, 164.81, 220.0] },      // D2, C3, E3, A3
+  { name: "Em11", notes: [82.41, 123.47, 164.81, 220.0] },     // E2, B2, E3, A3
+];
+
+const CHIME_SCALE_HZ = [220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25];
+const CANARY_BELLS_HZ = [523.25, 659.25, 783.99, 987.77];
 
 export class AudioEngine {
   constructor() {
@@ -28,7 +34,13 @@ export class AudioEngine {
     this.airFilter = null;
     this.airGain = null;
 
+    this.chordIndex = 0;
+    this.lastChordSwitch = 0;
     this.lastChimeTime = 0;
+  }
+
+  getCurrentChordName() {
+    return CHORD_PROGRESSION[this.chordIndex]?.name ?? "Am9";
   }
 
   async toggle() {
@@ -66,36 +78,124 @@ export class AudioEngine {
     const severity = Math.max(0, Math.min(1, telemetry.severity ?? 0));
     const bps = telemetry.bytes_per_sec ?? 0;
     const ports = telemetry.unique_local_ports ?? 0;
+    const entropy = telemetry.port_entropy ?? 0;
+    const idsRule = telemetry.ids_rule ?? "NONE";
     const isAnomaly = telemetry.state === "ANOMALY" || telemetry.state === "THROTTLED";
+
+    // Evolução harmónica lenta determinística (troca a cada ~11s em repouso, ~6s em atividade intensa).
+    const chordHoldSec = isAnomaly ? 6.0 : 11.0;
+    if (now - this.lastChordSwitch >= chordHoldSec) {
+      this.lastChordSwitch = now;
+      this.chordIndex = (this.chordIndex + 1) % CHORD_PROGRESSION.length;
+      const chord = CHORD_PROGRESSION[this.chordIndex];
+      chord.notes.forEach((freq, idx) => {
+        if (this.padVoices[idx]) {
+          this.padVoices[idx].frequency.setTargetAtTime(freq, now, 0.65);
+        }
+      });
+    }
 
     // Respiração suave do filtro do pad conforme a taxa de tráfego.
     const trafficNorm = Math.min(1, Math.log10(Math.max(10, bps)) / 7);
-    const cutoff = isAnomaly ? 420 + severity * 680 : 260 + trafficNorm * 280;
+    const cutoff = isAnomaly ? 440 + severity * 720 : 280 + trafficNorm * 280;
     this.padFilter.frequency.setTargetAtTime(cutoff, now, 0.14);
 
-    // Efeito "tape wobble" estilo Boards of Canada: subtil em normal, mais instável em anomalia.
-    const wobbleCents = isAnomaly ? 8 + severity * 34 : 5 + trafficNorm * 6;
+    // Efeito "tape wobble" estilo Boards of Canada: subtil em normal, mais instável em anomalia/flood.
+    const extraFloodWobble = idsRule === "IDS-FLOOD" ? 12 : 0;
+    const wobbleCents = isAnomaly ? 9 + severity * 30 + extraFloodWobble : 4.5 + trafficNorm * 5.5;
     this.tapeLfoDepth.gain.setTargetAtTime(wobbleCents, now, 0.12);
 
-    // Textura suave de fita / ar (sempre macia, filtrada abaixo de 1200 Hz).
-    const airLevel = isAnomaly ? 0.025 + severity * 0.045 : 0.012 + trafficNorm * 0.018;
+    // Textura suave de fita / ar (filtrada abaixo de 1250 Hz).
+    const airLevel = isAnomaly ? 0.022 + severity * 0.04 : 0.01 + trafficNorm * 0.016;
     this.airGain.gain.setTargetAtTime(airLevel, now, 0.12);
-    this.airFilter.frequency.setTargetAtTime(550 + severity * 650, now, 0.12);
+    this.airFilter.frequency.setTargetAtTime(560 + severity * 640, now, 0.12);
 
-    // Eco de fita abre ligeiramente em anomalias.
-    const feedback = isAnomaly ? 0.34 + severity * 0.22 : 0.25;
+    // Eco estéreo abre suavemente em anomalias.
+    const feedback = isAnomaly ? 0.34 + severity * 0.22 : 0.26;
     this.delayFeedback.gain.setTargetAtTime(feedback, now, 0.15);
 
-    // Micro-notas percussivas determinísticas (estilo IDM/Aphex) apenas durante anomalia, com volume controlado.
-    if (isAnomaly) {
-      const minGapSec = Math.max(0.14, 0.42 - severity * 0.26);
-      if (now - this.lastChimeTime >= minGapSec) {
-        this.lastChimeTime = now;
-        const noteIdx = (ports + Math.floor(severity * 17) + Math.floor(bps % 7)) % CHIME_SCALE_HZ.length;
-        const freq = CHIME_SCALE_HZ[noteIdx];
-        const pan = Math.sin(now * 2.7 + noteIdx) * 0.55;
-        this._triggerSoftPluck(freq, 0.04 + severity * 0.075, pan, now);
-      }
+    if (!isAnomaly) return;
+
+    // Timbres musicais determinísticos diferenciados por assinatura Mini-IDS.
+    const minGapSec =
+      idsRule === "IDS-ENTROPY" || idsRule === "IDS-SCAN"
+        ? Math.max(0.11, 0.34 - Math.min(0.2, entropy * 0.035))
+        : Math.max(0.16, 0.44 - severity * 0.24);
+
+    if (now - this.lastChimeTime < minGapSec) return;
+    this.lastChimeTime = now;
+
+    const seedIdx = ports + Math.floor(severity * 19) + Math.floor(bps % 11);
+    const pan = Math.sin(now * 2.9 + seedIdx) * 0.6;
+    const baseGain = 0.038 + severity * 0.068;
+
+    if (idsRule === "IDS-CANARY") {
+      // Toque cristalino duplo (alerta claro de porta canário, sem agressividade).
+      const bellFreq = CANARY_BELLS_HZ[seedIdx % CANARY_BELLS_HZ.length];
+      this._triggerVoice({
+        freq: bellFreq,
+        endFreq: bellFreq,
+        oscType: "triangle",
+        fmRatio: 3.0,
+        fmIndex: 0.45,
+        duration: 0.32,
+        peakGain: baseGain * 0.95,
+        panValue: -0.45,
+        now,
+      });
+      this._triggerVoice({
+        freq: bellFreq * 1.25,
+        endFreq: bellFreq * 1.25,
+        oscType: "sine",
+        fmRatio: 2.0,
+        fmIndex: 0.3,
+        duration: 0.38,
+        peakGain: baseGain * 0.85,
+        panValue: 0.45,
+        now: now + 0.08,
+      });
+    } else if (idsRule === "IDS-TX") {
+      // Subida melódica suave (fluxo ascendente de saída / upload).
+      const freq = CHIME_SCALE_HZ[seedIdx % CHIME_SCALE_HZ.length];
+      this._triggerVoice({
+        freq,
+        endFreq: freq * 1.25,
+        oscType: "triangle",
+        fmRatio: 2.0,
+        fmIndex: 0.32,
+        duration: 0.34,
+        peakGain: baseGain,
+        panValue: pan,
+        now,
+      });
+    } else if (idsRule === "IDS-RX" || idsRule === "IDS-FLOOD") {
+      // Gota grave descendente (fluxo de entrada / pressão de rede).
+      const freq = CHIME_SCALE_HZ[seedIdx % 5];
+      this._triggerVoice({
+        freq,
+        endFreq: freq * 0.8,
+        oscType: "sine",
+        fmRatio: 1.5,
+        fmIndex: 0.28,
+        duration: 0.42,
+        peakGain: baseGain * 1.05,
+        panValue: pan * 0.5,
+        now,
+      });
+    } else {
+      // IDS-SCAN / IDS-ENTROPY / IDS-SPIKE: micro-pulsos IDM curtos estilo Warp/Aphex.
+      const freq = CHIME_SCALE_HZ[seedIdx % CHIME_SCALE_HZ.length];
+      this._triggerVoice({
+        freq,
+        endFreq: freq,
+        oscType: "sine",
+        fmRatio: 2.5,
+        fmIndex: 0.38,
+        duration: 0.22,
+        peakGain: baseGain * 0.9,
+        panValue: pan,
+        now,
+      });
     }
   }
 
@@ -118,30 +218,32 @@ export class AudioEngine {
     };
   }
 
-  _triggerSoftPluck(freq, peakGain, panValue, now) {
+  _triggerVoice({ freq, endFreq, oscType, fmRatio, fmIndex, duration, peakGain, panValue, now }) {
     const osc = this.ctx.createOscillator();
     const subMod = this.ctx.createOscillator();
     const modGain = this.ctx.createGain();
     const env = this.ctx.createGain();
     const pan = this.ctx.createStereoPanner();
 
-    osc.type = "sine";
+    osc.type = oscType;
     osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration * 0.85);
+    }
 
-    // Modulação FM muito suave (rácio 2:1, estilo sino analógico/Rhodes).
     subMod.type = "sine";
-    subMod.frequency.setValueAtTime(freq * 2, now);
-    modGain.gain.setValueAtTime(freq * 0.35, now);
-    modGain.gain.exponentialRampToValueAtTime(1.0, now + 0.18);
+    subMod.frequency.setValueAtTime(freq * fmRatio, now);
+    modGain.gain.setValueAtTime(freq * fmIndex, now);
+    modGain.gain.exponentialRampToValueAtTime(1.0, now + duration * 0.6);
 
     subMod.connect(modGain);
     modGain.connect(osc.frequency);
 
     env.gain.setValueAtTime(0.0001, now);
     env.gain.linearRampToValueAtTime(peakGain, now + 0.012);
-    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    pan.pan.setValueAtTime(panValue, now);
+    pan.pan.setValueAtTime(Math.max(-1, Math.min(1, panValue)), now);
 
     osc.connect(env);
     env.connect(pan);
@@ -150,13 +252,14 @@ export class AudioEngine {
 
     osc.start(now);
     subMod.start(now);
-    osc.stop(now + 0.4);
-    subMod.stop(now + 0.4);
+    osc.stop(now + duration + 0.04);
+    subMod.stop(now + duration + 0.04);
   }
 
   _setupGraph() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AudioCtx();
+    this.lastChordSwitch = this.ctx.currentTime;
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = 0.0;
@@ -192,13 +295,13 @@ export class AudioEngine {
 
     const delayTone = this.ctx.createBiquadFilter();
     delayTone.type = "lowpass";
-    delayTone.frequency.value = 780;
+    delayTone.frequency.value = 820;
 
     this.delayFeedback = this.ctx.createGain();
-    this.delayFeedback.gain.value = 0.25;
+    this.delayFeedback.gain.value = 0.26;
 
     const delayWet = this.ctx.createGain();
-    delayWet.gain.value = 0.32;
+    delayWet.gain.value = 0.34;
 
     this.padFilter.connect(this.padGain);
     this.padGain.connect(this.masterGain);
@@ -210,22 +313,22 @@ export class AudioEngine {
     delayTone.connect(delayWet);
     delayWet.connect(this.masterGain);
 
-    // LFO lento para simular oscilação de fita magnética (BoC feel).
+    // LFO lento para simular oscilação de fita magnética.
     const tapeLfo = this.ctx.createOscillator();
     tapeLfo.type = "sine";
-    tapeLfo.frequency.value = 0.28;
+    tapeLfo.frequency.value = 0.26;
 
     this.tapeLfoDepth = this.ctx.createGain();
-    this.tapeLfoDepth.gain.value = 6.0;
+    this.tapeLfoDepth.gain.value = 5.5;
     tapeLfo.connect(this.tapeLfoDepth);
 
-    AMBIENT_CHORD_HZ.forEach((freq, idx) => {
+    CHORD_PROGRESSION[0].notes.forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
       osc.type = idx % 2 === 0 ? "sine" : "triangle";
       osc.frequency.value = freq;
 
       const voiceGain = this.ctx.createGain();
-      voiceGain.gain.value = idx === 0 ? 0.34 : 0.16;
+      voiceGain.gain.value = idx === 0 ? 0.33 : 0.16;
 
       this.tapeLfoDepth.connect(osc.detune);
       osc.connect(voiceGain);
@@ -235,7 +338,7 @@ export class AudioEngine {
     });
     tapeLfo.start();
 
-    // Camada de textura suave tipo vinil/fita (baixa amplitude e passa-baixo).
+    // Camada de textura suave tipo vinil/fita.
     const airBuffer = this._createSoftPinkNoiseBuffer(3);
     const airSource = this.ctx.createBufferSource();
     airSource.buffer = airBuffer;
@@ -247,7 +350,7 @@ export class AudioEngine {
     this.airFilter.Q.value = 0.7;
 
     this.airGain = this.ctx.createGain();
-    this.airGain.gain.value = 0.015;
+    this.airGain.gain.value = 0.012;
 
     airSource.connect(this.airFilter);
     this.airFilter.connect(this.airGain);
@@ -259,7 +362,6 @@ export class AudioEngine {
     const length = Math.floor(this.ctx.sampleRate * seconds);
     const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
     const channel = buffer.getChannelData(0);
-    // Ruído rosa suave determinístico (filtro simples de 1 polo sobre PRNG determinístico).
     let seed = 0x1337beef;
     let last = 0;
     for (let i = 0; i < length; i++) {
