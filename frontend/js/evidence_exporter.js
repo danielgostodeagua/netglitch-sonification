@@ -23,6 +23,9 @@ const CSV_COLUMNS = [
   "state",
   "anomaly_type",
   "direction",
+  "port_entropy",
+  "ids_rule",
+  "ids_reason",
   "severity",
 ];
 

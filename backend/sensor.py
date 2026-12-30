@@ -27,6 +27,7 @@ class NetworkSnapshot:
     canary_hits: int = 0
     canary_ports_hit: tuple[int, ...] = ()
     source_ip: str = ""
+    new_port_ids: tuple[int, ...] = ()
 
 
 def list_interfaces() -> list[str]:
@@ -82,7 +83,8 @@ class NetworkSampler:
         self._prev_packets = total_packets
 
         active_connections, unique_ports, syn_like, current_ports, syn_source_ip = _read_connection_stats()
-        new_ports = len(current_ports - self._prev_ports)
+        new_port_set = current_ports - self._prev_ports
+        new_ports = len(new_port_set)
         self._prev_ports = current_ports
 
         return NetworkSnapshot(
@@ -98,6 +100,7 @@ class NetworkSampler:
             rx_bytes_per_sec=rx_bytes_per_sec,
             tx_bytes_per_sec=tx_bytes_per_sec,
             source_ip=syn_source_ip,
+            new_port_ids=tuple(sorted(new_port_set)),
         )
 
 

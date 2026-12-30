@@ -33,6 +33,9 @@ const elWsStatus = document.getElementById("ws-status");
 const elEventsCount = document.getElementById("metric-events");
 const elSrcIp = document.getElementById("metric-src-ip");
 const elCanaries = document.getElementById("metric-canaries");
+const elEntropy = document.getElementById("metric-entropy");
+const elIdsRule = document.getElementById("metric-ids-rule");
+const elIdsReason = document.getElementById("ids-reason");
 const elEventsList = document.getElementById("events-list");
 const elSamplesCount = document.getElementById("samples-count");
 const exportCsvBtn = document.getElementById("export-csv-btn");
@@ -191,6 +194,9 @@ function recordTelemetrySample(data, nowBrowserMs, latencyMs) {
     state: data.state ?? "UNKNOWN",
     anomaly_type: data.anomaly_type ?? "NONE",
     direction: data.direction ?? "NONE",
+    port_entropy: data.port_entropy ?? 0,
+    ids_rule: data.ids_rule ?? "NONE",
+    ids_reason: data.ids_reason ?? "",
     severity: data.severity ?? 0,
   });
   if (telemetryRecords.length > MAX_TELEMETRY_RECORDS) {
@@ -236,9 +242,15 @@ function updateHud(data, latencyMs) {
       : activePorts.length > 0
         ? `${activePorts.length} ativas`
         : "desativadas";
+  elEntropy.textContent = `${(data.port_entropy ?? 0).toFixed(2)} bits`;
+  elIdsRule.textContent = data.ids_rule ?? "NONE";
+  elIdsReason.textContent = data.ids_reason ?? "";
 
-  const srcSuffix = data.source_ip ? ` · ${data.source_ip}` : "";
-  recordStateTransition(data.state, `${anomalyLabel}${srcSuffix}`, pct);
+  const logDetail =
+    data.ids_rule && data.ids_rule !== "NONE"
+      ? `[${data.ids_rule}] ${data.ids_reason || anomalyLabel}`
+      : anomalyLabel;
+  recordStateTransition(data.state, logDetail, pct);
 }
 
 function recordStateTransition(state, anomalyType, severityPct) {
