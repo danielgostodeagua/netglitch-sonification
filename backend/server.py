@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from dataclasses import replace
 from http import HTTPStatus
 import json
 from pathlib import Path
@@ -12,6 +13,7 @@ from websockets.asyncio.server import ServerConnection, broadcast, serve
 from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
+from backend.canary import CanaryMonitor, DEFAULT_CANARY_PORTS
 from backend.detector import AnomalyDetector
 from backend.sensor import list_interfaces
 from backend.sources import PsutilSource, TelemetrySource, start_source_with_fallback
@@ -76,11 +78,13 @@ class TelemetryHub:
         interval_s: float = 0.15,
         throttle_interval_s: float = 0.30,
         source: TelemetrySource | None = None,
+        canary: CanaryMonitor | None = None,
     ) -> None:
         self.interval_s = interval_s
         self.throttle_interval_s = throttle_interval_s
         self.clients: set[ServerConnection] = set()
         self.source: TelemetrySource = source or PsutilSource()
+        self.canary = canary
         self.detector = AnomalyDetector()
         self._seq = 0
         self._last_broadcast_s = 0.0
@@ -104,6 +108,16 @@ class TelemetryHub:
         while True:
             await asyncio.sleep(self.interval_s)
             snap = self.source.sample()
+            if self.canary is not None:
+                hits = self.canary.drain_hits()
+                if hits:
+                    hit_ports = tuple(sorted({h.port for h in hits}))
+                    snap = replace(
+                        snap,
+                        canary_hits=len(hits),
+                        canary_ports_hit=hit_ports,
+                        source_ip=hits[-1].src_ip,
+                    )
             result = self.detector.evaluate(snap)
 
             now_s = time.monotonic()
@@ -128,6 +142,10 @@ class TelemetryHub:
                     "unique_local_ports": snap.unique_local_ports,
                     "new_ports": snap.new_ports,
                     "syn_like_connections": snap.syn_like_connections,
+                    "canary_hits": snap.canary_hits,
+                    "canary_ports_hit": list(result.canary_ports_hit),
+                    "canary_active_ports": self.canary.active_ports if self.canary else [],
+                    "source_ip": result.source_ip,
                     "cpu_percent": snap.cpu_percent,
                     "source": self.source.source_name,
                     "state": result.state,
@@ -150,6 +168,7 @@ async def run_server(
     udp_host: str = "127.0.0.1",
     udp_port: int = 9000,
     iface: str | None = None,
+    canary_ports: tuple[int, ...] = DEFAULT_CANARY_PORTS,
 ) -> None:
     source = await start_source_with_fallback(
         source_mode,
@@ -157,7 +176,12 @@ async def run_server(
         udp_port=udp_port,
         iface=iface,
     )
-    hub = TelemetryHub(interval_s=max(0.05, interval_ms / 1000.0), source=source)
+    canary: CanaryMonitor | None = None
+    if canary_ports:
+        canary = CanaryMonitor(host=host, ports=canary_ports)
+        await canary.start()
+
+    hub = TelemetryHub(interval_s=max(0.05, interval_ms / 1000.0), source=source, canary=canary)
     try:
         async with serve(
             hub.ws_handler,
@@ -169,13 +193,30 @@ async def run_server(
             extra = f" | UDP {udp_host}:{udp_port}" if source.source_name == "udp" else ""
             if iface and source.source_name != "udp":
                 extra += f" | iface: {iface}"
+            if canary is not None:
+                extra += f" | canários: {canary.active_ports}"
             print(
                 f"NetGlitch ativo em http://{host}:{port}  "
                 f"(WebSocket: ws://{host}:{port}/ws | fonte: {source.source_name}{extra})"
             )
             await hub.stream_loop()
     finally:
+        if canary is not None:
+            await canary.stop()
         await source.stop()
+
+
+def _parse_canary_ports(raw: str) -> tuple[int, ...]:
+    ports = []
+    for item in raw.split(","):
+        text = item.strip()
+        if not text:
+            continue
+        port = int(text)
+        if not 1 <= port <= 65535:
+            raise ValueError(f"Porta canário inválida: {port}")
+        ports.append(port)
+    return tuple(ports)
 
 
 def parse_args() -> argparse.Namespace:
@@ -201,6 +242,16 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Lista as interfaces de rede disponíveis e termina",
     )
+    parser.add_argument(
+        "--canary-ports",
+        default=",".join(str(p) for p in DEFAULT_CANARY_PORTS),
+        help="Portas TCP canário separadas por vírgula (padrão: 2222,2323,3389,4444,8081)",
+    )
+    parser.add_argument(
+        "--no-canary",
+        action="store_true",
+        help="Desativa as portas canário passivas",
+    )
     return parser.parse_args()
 
 
@@ -211,6 +262,7 @@ if __name__ == "__main__":
             print(name)
         sys.exit(0)
     try:
+        canary_ports = () if args.no_canary else _parse_canary_ports(args.canary_ports)
         asyncio.run(
             run_server(
                 args.host,
@@ -220,6 +272,7 @@ if __name__ == "__main__":
                 udp_host=args.udp_host,
                 udp_port=args.udp_port,
                 iface=args.iface,
+                canary_ports=canary_ports,
             )
         )
     except ValueError as exc:

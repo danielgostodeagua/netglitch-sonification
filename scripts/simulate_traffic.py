@@ -88,6 +88,22 @@ def run_udp_telemetry(host: str = "127.0.0.1", port: int = 9000) -> None:
     print("Simulação UDP terminada.")
 
 
+def run_canary_probe(host: str = "127.0.0.1", ports: tuple[int, ...] = (2222, 2323, 4444)) -> None:
+    """Toca nas portas canário locais para testar deteção passiva e IP de origem."""
+    print(f"A tocar nas portas canário {list(ports)} em {host}...")
+    for port in ports:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(0.5)
+        try:
+            sock.connect((host, port))
+        except OSError:
+            pass
+        finally:
+            sock.close()
+        time.sleep(0.25)
+    print("Sonda canário terminada.")
+
+
 if __name__ == "__main__":
     mode = sys.argv[1].lower() if len(sys.argv) > 1 else ""
     if mode == "scan":
@@ -96,6 +112,8 @@ if __name__ == "__main__":
         run_traffic_spike()
     elif mode == "udp":
         run_udp_telemetry()
+    elif mode == "canary":
+        run_canary_probe()
     else:
-        print("Uso: uv run python scripts/simulate_traffic.py [scan|spike|udp]")
+        print("Uso: uv run python scripts/simulate_traffic.py [scan|spike|udp|canary]")
         sys.exit(1)

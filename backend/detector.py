@@ -41,6 +41,8 @@ class DetectorResult:
     direction: str = "NONE"
     baseline_rx_bytes_per_sec: float = 0.0
     baseline_tx_bytes_per_sec: float = 0.0
+    source_ip: str = ""
+    canary_ports_hit: tuple[int, ...] = ()
 
 
 class AnomalyDetector:
@@ -57,6 +59,8 @@ class AnomalyDetector:
         self._state = "NORMAL"
         self._last_anomaly_type = "NONE"
         self._last_direction = "NONE"
+        self._last_source_ip = ""
+        self._last_canary_ports: tuple[int, ...] = ()
 
     def evaluate(self, snap: NetworkSnapshot) -> DetectorResult:
         """Classifica o snapshot atual e atualiza severidade e baseline."""
@@ -74,7 +78,8 @@ class AnomalyDetector:
 
         spike_score = self._compute_spike_score(snap, base_bps, std_bps, base_pps, std_pps)
         port_score = self._compute_port_score(snap)
-        instant_score = min(1.0, max(spike_score, port_score, 1.0 if is_flood else 0.0))
+        canary_score = min(1.0, 0.75 + 0.08 * (snap.canary_hits - 1)) if snap.canary_hits > 0 else 0.0
+        instant_score = min(1.0, max(spike_score, port_score, canary_score, 1.0 if is_flood else 0.0))
 
         # Decaimento suave ao regressar ao normal; subida imediata em anomalia.
         if instant_score >= self._severity:
@@ -84,9 +89,13 @@ class AnomalyDetector:
             if self._severity < 0.01:
                 self._severity = 0.0
 
-        anomaly_type = _classify_anomaly_type(spike_score, port_score, is_flood)
+        anomaly_type = _classify_anomaly_type(spike_score, port_score, is_flood, snap.canary_hits)
         if anomaly_type != "NONE":
             self._last_anomaly_type = anomaly_type
+            if snap.source_ip:
+                self._last_source_ip = snap.source_ip
+            if snap.canary_ports_hit:
+                self._last_canary_ports = snap.canary_ports_hit
             if anomaly_type in ("TRAFFIC_SPIKE", "COMBINED", "FLOOD"):
                 self._last_direction = _classify_direction(snap.rx_bytes_per_sec, snap.tx_bytes_per_sec)
             else:
@@ -100,6 +109,8 @@ class AnomalyDetector:
             self._state = "NORMAL"
             self._last_anomaly_type = "NONE"
             self._last_direction = "NONE"
+            self._last_source_ip = ""
+            self._last_canary_ports = ()
         elif self._state == "THROTTLED" and not is_flood:
             self._state = "ANOMALY"
 
@@ -119,6 +130,8 @@ class AnomalyDetector:
             direction=self._last_direction if self._state != "NORMAL" else "NONE",
             baseline_rx_bytes_per_sec=round(base_rx, 2),
             baseline_tx_bytes_per_sec=round(base_tx, 2),
+            source_ip=self._last_source_ip if self._state != "NORMAL" else "",
+            canary_ports_hit=self._last_canary_ports if self._state != "NORMAL" else (),
         )
 
     def _compute_spike_score(
@@ -191,9 +204,11 @@ def _mean_std(values: deque[float]) -> tuple[float, float]:
     return mean, math.sqrt(variance)
 
 
-def _classify_anomaly_type(spike_score: float, port_score: float, is_flood: bool) -> str:
+def _classify_anomaly_type(spike_score: float, port_score: float, is_flood: bool, canary_hits: int = 0) -> str:
     if is_flood:
         return "FLOOD"
+    if canary_hits > 0:
+        return "CANARY_HIT"
     has_spike = spike_score >= 0.35
     has_scan = port_score >= 0.35
     if has_spike and has_scan:

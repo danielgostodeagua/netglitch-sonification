@@ -1,5 +1,6 @@
 """Leitura leve e determinística de métricas de rede local via psutil."""
 
+from collections import Counter
 from dataclasses import dataclass
 import sys
 import time
@@ -23,6 +24,9 @@ class NetworkSnapshot:
     cpu_percent: float = 0.0
     rx_bytes_per_sec: float = 0.0
     tx_bytes_per_sec: float = 0.0
+    canary_hits: int = 0
+    canary_ports_hit: tuple[int, ...] = ()
+    source_ip: str = ""
 
 
 def list_interfaces() -> list[str]:
@@ -56,7 +60,7 @@ class NetworkSampler:
         self._prev_rx_bytes = rx_b
         self._prev_tx_bytes = tx_b
         self._prev_packets = rx_p + tx_p
-        _, _, _, self._prev_ports = _read_connection_stats()
+        _, _, _, self._prev_ports, _ = _read_connection_stats()
 
     def sample(self) -> NetworkSnapshot:
         """Recolhe um novo snapshot com taxas desde a última amostragem."""
@@ -77,7 +81,7 @@ class NetworkSampler:
         self._prev_tx_bytes = tx_b
         self._prev_packets = total_packets
 
-        active_connections, unique_ports, syn_like, current_ports = _read_connection_stats()
+        active_connections, unique_ports, syn_like, current_ports, syn_source_ip = _read_connection_stats()
         new_ports = len(current_ports - self._prev_ports)
         self._prev_ports = current_ports
 
@@ -93,25 +97,30 @@ class NetworkSampler:
             cpu_percent=round(self._process.cpu_percent(interval=None), 1),
             rx_bytes_per_sec=rx_bytes_per_sec,
             tx_bytes_per_sec=tx_bytes_per_sec,
+            source_ip=syn_source_ip,
         )
 
 
-def _read_connection_stats() -> tuple[int, int, int, set[int]]:
-    """Lê contagem de sockets ativos, portas locais distintas e estados SYN."""
+def _read_connection_stats() -> tuple[int, int, int, set[int], str]:
+    """Lê contagem de sockets ativos, portas locais distintas, estados SYN e IP remoto."""
     try:
         connections = psutil.net_connections(kind="inet")
     except (psutil.AccessDenied, psutil.ZombieProcess, OSError):
-        return 0, 0, 0, set()
+        return 0, 0, 0, set(), ""
 
     local_ports: set[int] = set()
+    syn_ips: Counter[str] = Counter()
     syn_like = 0
     for conn in connections:
         if conn.laddr:
             local_ports.add(conn.laddr.port)
         if conn.status in SYN_LIKE_STATUSES:
             syn_like += 1
+            if conn.raddr:
+                syn_ips[conn.raddr.ip] += 1
 
-    return len(connections), len(local_ports), syn_like, local_ports
+    top_syn_ip = syn_ips.most_common(1)[0][0] if syn_ips else ""
+    return len(connections), len(local_ports), syn_like, local_ports, top_syn_ip
 
 
 def main(interval: float = 0.5, limit: int | None = None, iface: str | None = None) -> None:

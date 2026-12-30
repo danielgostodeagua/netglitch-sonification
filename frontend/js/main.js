@@ -31,6 +31,8 @@ const elConns = document.getElementById("metric-conns");
 const elCpu = document.getElementById("metric-cpu");
 const elWsStatus = document.getElementById("ws-status");
 const elEventsCount = document.getElementById("metric-events");
+const elSrcIp = document.getElementById("metric-src-ip");
+const elCanaries = document.getElementById("metric-canaries");
 const elEventsList = document.getElementById("events-list");
 const elSamplesCount = document.getElementById("samples-count");
 const exportCsvBtn = document.getElementById("export-csv-btn");
@@ -182,6 +184,9 @@ function recordTelemetrySample(data, nowBrowserMs, latencyMs) {
     active_connections: data.active_connections ?? 0,
     unique_local_ports: data.unique_local_ports ?? 0,
     new_ports: data.new_ports ?? 0,
+    canary_hits: data.canary_hits ?? 0,
+    canary_ports_hit: Array.isArray(data.canary_ports_hit) ? data.canary_ports_hit.join("|") : "",
+    source_ip: data.source_ip ?? "",
     source: data.source ?? "psutil",
     state: data.state ?? "UNKNOWN",
     anomaly_type: data.anomaly_type ?? "NONE",
@@ -209,7 +214,11 @@ function updateHud(data, latencyMs) {
   updateBadge(data.state);
   const pct = Math.round((data.severity ?? 0) * 100);
   const dir = data.direction && data.direction !== "NONE" ? ` (${data.direction})` : "";
-  const anomalyLabel = `${data.anomaly_type ?? "NONE"}${dir}`;
+  const hitPorts = Array.isArray(data.canary_ports_hit) ? data.canary_ports_hit : [];
+  const activePorts = Array.isArray(data.canary_active_ports) ? data.canary_active_ports : [];
+  const canarySuffix = hitPorts.length > 0 ? ` [${hitPorts.join(",")}]` : "";
+  const anomalyLabel = `${data.anomaly_type ?? "NONE"}${dir}${canarySuffix}`;
+
   elAnomaly.textContent = anomalyLabel;
   elSeverity.textContent = `${pct}%`;
   elSeverityBar.style.width = `${pct}%`;
@@ -220,7 +229,16 @@ function updateHud(data, latencyMs) {
   elTx.textContent = formatBytesRate(data.tx_bytes_per_sec ?? 0);
   elConns.textContent = `${data.active_connections ?? 0} / ${data.unique_local_ports ?? 0}`;
   elCpu.textContent = `${(data.cpu_percent ?? 0).toFixed(1)}%`;
-  recordStateTransition(data.state, anomalyLabel, pct);
+  elSrcIp.textContent = data.source_ip ? data.source_ip : "--";
+  elCanaries.textContent =
+    hitPorts.length > 0
+      ? `HIT: ${hitPorts.join(", ")}`
+      : activePorts.length > 0
+        ? `${activePorts.length} ativas`
+        : "desativadas";
+
+  const srcSuffix = data.source_ip ? ` · ${data.source_ip}` : "";
+  recordStateTransition(data.state, `${anomalyLabel}${srcSuffix}`, pct);
 }
 
 function recordStateTransition(state, anomalyType, severityPct) {
