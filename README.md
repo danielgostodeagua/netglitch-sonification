@@ -54,6 +54,12 @@ Também podes abrir manualmente **`http://127.0.0.1:8000`**.
 
 ### Opções úteis do servidor
 ```powershell
+# Executar em segundo plano na barra de tarefas (system tray) com luz de estado e notificações
+uv run python -m backend.server --tray
+
+# Executar em modo bandeja totalmente sem janela de terminal no Windows
+.\.venv\Scripts\pythonw.exe -m backend.server --tray
+
 # Listar placas de rede disponíveis no sistema
 uv run python -m backend.server --list-ifaces
 
@@ -124,7 +130,8 @@ Resumo dos resultados medidos em Windows (`N = 40`, `100 ms`):
 │   ├── ids.py             # Regras Mini-IDS explicáveis e Entropia de Shannon
 │   ├── sensor.py          # Leitura RX/TX, sockets e seleção de interface via psutil
 │   ├── server.py          # Servidor único HTTP estático + WebSocket (/ws)
-│   └── sources.py         # Fontes intercambiáveis: psutil, UDP e scapy opcional
+│   ├── sources.py         # Fontes intercambiáveis: psutil, UDP e scapy opcional
+│   └── tray.py            # Ícone leve na barra de tarefas com luz de estado e alertas
 ├── frontend/
 │   ├── index.html         # Interface web e grelha de telemetria
 │   ├── style.css          # Estilos e layout da interface

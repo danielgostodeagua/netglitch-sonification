@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from collections.abc import Callable
 from dataclasses import replace
 from http import HTTPStatus
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 
@@ -17,8 +19,8 @@ from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
 from backend.canary import CanaryMonitor, DEFAULT_CANARY_PORTS
-from backend.detector import AnomalyDetector
-from backend.sensor import list_interfaces
+from backend.detector import AnomalyDetector, DetectorResult
+from backend.sensor import NetworkSnapshot, list_interfaces
 from backend.sources import PsutilSource, TelemetrySource, start_source_with_fallback
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -80,14 +82,20 @@ class TelemetryHub:
         self,
         interval_s: float = 0.15,
         throttle_interval_s: float = 0.30,
+        idle_interval_s: float | None = None,
         source: TelemetrySource | None = None,
         canary: CanaryMonitor | None = None,
+        on_eval: Callable[[NetworkSnapshot, DetectorResult], None] | None = None,
+        is_paused: Callable[[], bool] | None = None,
     ) -> None:
         self.interval_s = interval_s
         self.throttle_interval_s = throttle_interval_s
+        self.idle_interval_s = idle_interval_s
         self.clients: set[ServerConnection] = set()
         self.source: TelemetrySource = source or PsutilSource()
         self.canary = canary
+        self.on_eval = on_eval
+        self.is_paused = is_paused
         self.detector = AnomalyDetector()
         self._seq = 0
         self._last_broadcast_s = 0.0
@@ -107,9 +115,18 @@ class TelemetryHub:
             return None
         return build_static_response(request.path)
 
-    async def stream_loop(self) -> None:
-        while True:
-            await asyncio.sleep(self.interval_s)
+    async def stream_loop(self, stop_event: asyncio.Event | None = None) -> None:
+        while stop_event is None or not stop_event.is_set():
+            sleep_s = (
+                self.idle_interval_s
+                if (self.idle_interval_s is not None and not self.clients)
+                else self.interval_s
+            )
+            await asyncio.sleep(sleep_s)
+
+            if self.is_paused is not None and self.is_paused():
+                continue
+
             snap = self.source.sample()
             if self.canary is not None:
                 hits = self.canary.drain_hits()
@@ -122,6 +139,8 @@ class TelemetryHub:
                         source_ip=hits[-1].src_ip,
                     )
             result = self.detector.evaluate(snap)
+            if self.on_eval is not None:
+                self.on_eval(snap, result)
 
             now_s = time.monotonic()
             if result.state == "THROTTLED" and (now_s - self._last_broadcast_s) < self.throttle_interval_s:
@@ -196,6 +215,10 @@ async def run_server(
     iface: str | None = None,
     canary_ports: tuple[int, ...] = DEFAULT_CANARY_PORTS,
     open_window: bool = False,
+    idle_interval_s: float | None = None,
+    on_eval: Callable[[NetworkSnapshot, DetectorResult], None] | None = None,
+    is_paused: Callable[[], bool] | None = None,
+    stop_trigger: threading.Event | None = None,
 ) -> None:
     source = await start_source_with_fallback(
         source_mode,
@@ -208,7 +231,24 @@ async def run_server(
         canary = CanaryMonitor(host=host, ports=canary_ports)
         await canary.start()
 
-    hub = TelemetryHub(interval_s=max(0.05, interval_ms / 1000.0), source=source, canary=canary)
+    hub = TelemetryHub(
+        interval_s=max(0.05, interval_ms / 1000.0),
+        idle_interval_s=idle_interval_s,
+        source=source,
+        canary=canary,
+        on_eval=on_eval,
+        is_paused=is_paused,
+    )
+    stop_event = asyncio.Event()
+
+    async def _watch_stop() -> None:
+        if stop_trigger is None:
+            return
+        while not stop_trigger.is_set():
+            await asyncio.sleep(0.15)
+        stop_event.set()
+
+    watcher = asyncio.create_task(_watch_stop()) if stop_trigger is not None else None
     try:
         async with serve(
             hub.ws_handler,
@@ -229,11 +269,59 @@ async def run_server(
             if open_window:
                 ui_host = "127.0.0.1" if host == "0.0.0.0" else host
                 _open_ui_window(f"http://{ui_host}:{port}")
-            await hub.stream_loop()
+            await hub.stream_loop(stop_event=stop_event if stop_trigger is not None else None)
     finally:
+        if watcher is not None:
+            watcher.cancel()
         if canary is not None:
             await canary.stop()
         await source.stop()
+
+
+def run_server_with_tray(args: argparse.Namespace, canary_ports: tuple[int, ...]) -> None:
+    """Corre o servidor em segundo plano e apresenta ícone leve na barra de tarefas."""
+    from backend.tray import TrayController
+
+    ui_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+    ui_url = f"http://{ui_host}:{args.port}"
+    stop_trigger = threading.Event()
+    idle_s = max(0.40, args.interval_ms / 1000.0)
+
+    controller = TrayController(
+        open_ui_callback=lambda: _open_ui_window(ui_url),
+        quit_callback=stop_trigger.set,
+    )
+
+    def _bg_worker() -> None:
+        try:
+            asyncio.run(
+                run_server(
+                    args.host,
+                    args.port,
+                    args.interval_ms,
+                    source_mode=args.source,
+                    udp_host=args.udp_host,
+                    udp_port=args.udp_port,
+                    iface=args.iface,
+                    canary_ports=canary_ports,
+                    open_window=args.open,
+                    idle_interval_s=idle_s,
+                    on_eval=controller.on_telemetry,
+                    is_paused=lambda: controller.paused,
+                    stop_trigger=stop_trigger,
+                )
+            )
+        finally:
+            controller.stop()
+
+    worker = threading.Thread(target=_bg_worker, name="netglitch-server", daemon=True)
+    worker.start()
+    print("Modo bandeja ativo (ícone junto ao relógio). Clica no ícone para abrir o painel ou sair.")
+    try:
+        controller.run()
+    finally:
+        stop_trigger.set()
+        worker.join(timeout=3.0)
 
 
 def _parse_canary_ports(raw: str) -> tuple[int, ...]:
@@ -287,6 +375,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Abre a interface automaticamente em janela de app (Edge/Chrome) ou browser",
     )
+    parser.add_argument(
+        "--tray",
+        action="store_true",
+        help="Executa em segundo plano na barra de tarefas (system tray) com luz de estado e alertas",
+    )
     return parser.parse_args()
 
 
@@ -298,19 +391,22 @@ if __name__ == "__main__":
         sys.exit(0)
     try:
         canary_ports = () if args.no_canary else _parse_canary_ports(args.canary_ports)
-        asyncio.run(
-            run_server(
-                args.host,
-                args.port,
-                args.interval_ms,
-                source_mode=args.source,
-                udp_host=args.udp_host,
-                udp_port=args.udp_port,
-                iface=args.iface,
-                canary_ports=canary_ports,
-                open_window=args.open,
+        if args.tray:
+            run_server_with_tray(args, canary_ports)
+        else:
+            asyncio.run(
+                run_server(
+                    args.host,
+                    args.port,
+                    args.interval_ms,
+                    source_mode=args.source,
+                    udp_host=args.udp_host,
+                    udp_port=args.udp_port,
+                    iface=args.iface,
+                    canary_ports=canary_ports,
+                    open_window=args.open,
+                )
             )
-        )
     except ValueError as exc:
         print(f"[ERRO] {exc}", file=sys.stderr)
         sys.exit(1)

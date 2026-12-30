@@ -5,7 +5,9 @@ description = "Sonificação passiva de rede e visualização reativa de anomali
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "pillow>=11.0.0",
     "psutil>=6.1.0",
+    "pystray>=0.19.5",
     "websockets>=14.0",
 ]
 
