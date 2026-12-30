@@ -1,0 +1,753 @@
+{
+  "generated_at": "2026-12-30T20:20:12Z",
+  "summaries": [
+    {
+      "approach": "psutil",
+      "samples": 40,
+      "interval_ms": 100,
+      "latency_mean_ms": 19.35,
+      "latency_median_ms": 18.05,
+      "latency_p95_ms": 24.05,
+      "latency_max_ms": 54.28,
+      "sample_eval_mean_ms": 18.372,
+      "sample_eval_p95_ms": 23.212,
+      "host_cpu_mean_pct": 6.94,
+      "host_cpu_max_pct": 26.0
+    },
+    {
+      "approach": "udp",
+      "samples": 40,
+      "interval_ms": 100,
+      "latency_mean_ms": 42.38,
+      "latency_median_ms": 33.06,
+      "latency_p95_ms": 83.0,
+      "latency_max_ms": 87.63,
+      "sample_eval_mean_ms": 0.296,
+      "sample_eval_p95_ms": 0.432,
+      "host_cpu_mean_pct": 2.59,
+      "host_cpu_max_pct": 15.4
+    }
+  ],
+  "rows": [
+    {
+      "approach": "psutil",
+      "sample": 1,
+      "latency_ms": 16.97,
+      "eval_ms": 16.445,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 2,
+      "latency_ms": 18.542,
+      "eval_ms": 17.65,
+      "cpu_percent": 12.6,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 3,
+      "latency_ms": 16.761,
+      "eval_ms": 15.954,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 4,
+      "latency_ms": 17.594,
+      "eval_ms": 16.908,
+      "cpu_percent": 13.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 5,
+      "latency_ms": 24.055,
+      "eval_ms": 23.489,
+      "cpu_percent": 25.1,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-TX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 6,
+      "latency_ms": 18.023,
+      "eval_ms": 17.201,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 7,
+      "latency_ms": 17.945,
+      "eval_ms": 17.424,
+      "cpu_percent": 13.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 8,
+      "latency_ms": 19.067,
+      "eval_ms": 17.766,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 9,
+      "latency_ms": 16.981,
+      "eval_ms": 16.519,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 10,
+      "latency_ms": 17.924,
+      "eval_ms": 16.969,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 11,
+      "latency_ms": 16.937,
+      "eval_ms": 15.744,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 12,
+      "latency_ms": 18.006,
+      "eval_ms": 17.439,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 13,
+      "latency_ms": 17.206,
+      "eval_ms": 16.44,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "psutil",
+      "sample": 14,
+      "latency_ms": 18.756,
+      "eval_ms": 17.974,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 15,
+      "latency_ms": 18.376,
+      "eval_ms": 17.376,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 16,
+      "latency_ms": 18.488,
+      "eval_ms": 17.407,
+      "cpu_percent": 13.1,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 17,
+      "latency_ms": 19.079,
+      "eval_ms": 18.182,
+      "cpu_percent": 12.5,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 18,
+      "latency_ms": 18.437,
+      "eval_ms": 17.511,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 19,
+      "latency_ms": 18.605,
+      "eval_ms": 17.232,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 20,
+      "latency_ms": 19.28,
+      "eval_ms": 17.984,
+      "cpu_percent": 12.2,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 21,
+      "latency_ms": 18.204,
+      "eval_ms": 17.549,
+      "cpu_percent": 12.4,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 22,
+      "latency_ms": 17.107,
+      "eval_ms": 16.262,
+      "cpu_percent": 13.4,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 23,
+      "latency_ms": 18.87,
+      "eval_ms": 17.602,
+      "cpu_percent": 12.4,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 24,
+      "latency_ms": 17.862,
+      "eval_ms": 16.806,
+      "cpu_percent": 12.5,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 25,
+      "latency_ms": 18.991,
+      "eval_ms": 17.903,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 26,
+      "latency_ms": 17.666,
+      "eval_ms": 16.764,
+      "cpu_percent": 12.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 27,
+      "latency_ms": 17.723,
+      "eval_ms": 17.034,
+      "cpu_percent": 13.2,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 28,
+      "latency_ms": 18.813,
+      "eval_ms": 17.38,
+      "cpu_percent": 12.3,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 29,
+      "latency_ms": 17.173,
+      "eval_ms": 16.35,
+      "cpu_percent": 12.7,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 30,
+      "latency_ms": 21.588,
+      "eval_ms": 20.225,
+      "cpu_percent": 24.9,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 31,
+      "latency_ms": 17.373,
+      "eval_ms": 16.325,
+      "cpu_percent": 11.9,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 32,
+      "latency_ms": 16.542,
+      "eval_ms": 15.613,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 33,
+      "latency_ms": 17.573,
+      "eval_ms": 16.279,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 34,
+      "latency_ms": 19.522,
+      "eval_ms": 18.167,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 35,
+      "latency_ms": 24.588,
+      "eval_ms": 23.212,
+      "cpu_percent": 12.4,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 36,
+      "latency_ms": 18.081,
+      "eval_ms": 16.853,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 37,
+      "latency_ms": 18.023,
+      "eval_ms": 16.673,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 38,
+      "latency_ms": 20.079,
+      "eval_ms": 19.246,
+      "cpu_percent": 26.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 39,
+      "latency_ms": 16.81,
+      "eval_ms": 15.819,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "psutil",
+      "sample": 40,
+      "latency_ms": 54.276,
+      "eval_ms": 53.214,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 1,
+      "latency_ms": 28.964,
+      "eval_ms": 0.333,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 2,
+      "latency_ms": 29.468,
+      "eval_ms": 0.254,
+      "cpu_percent": 14.8,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 3,
+      "latency_ms": 28.665,
+      "eval_ms": 0.399,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 4,
+      "latency_ms": 23.172,
+      "eval_ms": 0.195,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 5,
+      "latency_ms": 16.339,
+      "eval_ms": 0.196,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 6,
+      "latency_ms": 16.236,
+      "eval_ms": 0.254,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 7,
+      "latency_ms": 14.085,
+      "eval_ms": 0.432,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 8,
+      "latency_ms": 14.121,
+      "eval_ms": 0.307,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 9,
+      "latency_ms": 16.914,
+      "eval_ms": 0.185,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 10,
+      "latency_ms": 15.372,
+      "eval_ms": 0.32,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 11,
+      "latency_ms": 14.248,
+      "eval_ms": 0.323,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 12,
+      "latency_ms": 24.944,
+      "eval_ms": 0.295,
+      "cpu_percent": 13.9,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 13,
+      "latency_ms": 28.904,
+      "eval_ms": 0.275,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 14,
+      "latency_ms": 25.363,
+      "eval_ms": 0.252,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 15,
+      "latency_ms": 20.544,
+      "eval_ms": 0.321,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "udp",
+      "sample": 16,
+      "latency_ms": 21.537,
+      "eval_ms": 0.424,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "udp",
+      "sample": 17,
+      "latency_ms": 27.683,
+      "eval_ms": 0.313,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "udp",
+      "sample": 18,
+      "latency_ms": 26.946,
+      "eval_ms": 0.48,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "udp",
+      "sample": 19,
+      "latency_ms": 26.06,
+      "eval_ms": 0.273,
+      "cpu_percent": 15.3,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-RX"
+    },
+    {
+      "approach": "udp",
+      "sample": 20,
+      "latency_ms": 29.517,
+      "eval_ms": 0.261,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 21,
+      "latency_ms": 36.604,
+      "eval_ms": 0.339,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 22,
+      "latency_ms": 47.438,
+      "eval_ms": 0.299,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 23,
+      "latency_ms": 45.975,
+      "eval_ms": 0.289,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 24,
+      "latency_ms": 41.872,
+      "eval_ms": 0.314,
+      "cpu_percent": 15.3,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 25,
+      "latency_ms": 48.655,
+      "eval_ms": 0.302,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 26,
+      "latency_ms": 48.345,
+      "eval_ms": 0.484,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 27,
+      "latency_ms": 52.601,
+      "eval_ms": 0.272,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 28,
+      "latency_ms": 55.457,
+      "eval_ms": 0.322,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 29,
+      "latency_ms": 67.569,
+      "eval_ms": 0.258,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 30,
+      "latency_ms": 54.904,
+      "eval_ms": 0.241,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 31,
+      "latency_ms": 60.133,
+      "eval_ms": 0.247,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 32,
+      "latency_ms": 63.195,
+      "eval_ms": 0.264,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 33,
+      "latency_ms": 67.918,
+      "eval_ms": 0.228,
+      "cpu_percent": 14.8,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 34,
+      "latency_ms": 67.325,
+      "eval_ms": 0.308,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 35,
+      "latency_ms": 74.712,
+      "eval_ms": 0.31,
+      "cpu_percent": 0.0,
+      "state": "ANOMALY",
+      "ids_rule": "IDS-SCAN"
+    },
+    {
+      "approach": "udp",
+      "sample": 36,
+      "latency_ms": 77.315,
+      "eval_ms": 0.224,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 37,
+      "latency_ms": 83.53,
+      "eval_ms": 0.31,
+      "cpu_percent": 14.2,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 38,
+      "latency_ms": 87.629,
+      "eval_ms": 0.272,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 39,
+      "latency_ms": 82.999,
+      "eval_ms": 0.231,
+      "cpu_percent": 15.4,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    },
+    {
+      "approach": "udp",
+      "sample": 40,
+      "latency_ms": 82.102,
+      "eval_ms": 0.238,
+      "cpu_percent": 0.0,
+      "state": "NORMAL",
+      "ids_rule": "NONE"
+    }
+  ]
+}
