@@ -50,6 +50,8 @@ uv sync
 uv run python -m backend.server --open
 ```
 
+No Windows, também podes simplesmente fazer duplo clique em **`iniciar.bat`** para arrancar o *NetGlitch* em segundo plano na barra de tarefas (sem abrir terminal).
+
 Também podes abrir manualmente **`http://127.0.0.1:8000`**.
 
 ### Opções úteis do servidor
