@@ -172,6 +172,7 @@ export class VisualEngine {
     this.fbos = [null, null];
     this.readIdx = 0;
     this.hasPrevFrame = false;
+    this.glitchIntensity = 1.0;
 
     this._initPipelines();
     this._createFallbackTextures();
@@ -227,12 +228,25 @@ export class VisualEngine {
     return loaded.length;
   }
 
+  setGlitchIntensity(multiplier) {
+    this.glitchIntensity = Math.max(0, Math.min(1.5, Number(multiplier) || 0));
+  }
+
+  nextImage() {
+    if (this.textures.length <= 1) return;
+    this.currentIdx = this.nextIdx;
+    this.nextIdx = (this.nextIdx + 1) % this.textures.length;
+    this.mixProgress = 0;
+    this.lastSwitchMs = performance.now();
+  }
+
   render(nowMs, telemetry, bands) {
     const gl = this.gl;
     if (this.textures.length === 0 || !this.fbos[0]) return;
 
     const isThrottled = telemetry.state === "THROTTLED";
-    const severity = isThrottled ? Math.min(0.85, telemetry.severity ?? 0.85) : (telemetry.severity ?? 0);
+    const baseSeverity = isThrottled ? Math.min(0.85, telemetry.severity ?? 0.85) : (telemetry.severity ?? 0);
+    const severity = Math.min(1.0, baseSeverity * this.glitchIntensity);
 
     // Troca mais rápida entre imagens da pasta durante anomalias.
     const holdMs = Math.max(450, 4500 - severity * 3800);

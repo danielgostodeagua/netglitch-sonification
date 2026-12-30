@@ -8,28 +8,33 @@ import {
 import { VisualEngine } from "/js/visual_engine.js";
 
 const canvas = document.getElementById("gl-canvas");
+const sparkCanvas = document.getElementById("sparkline-canvas");
+const sparkCtx = sparkCanvas.getContext("2d");
+
 const hud = document.getElementById("hud");
+const brandDot = document.getElementById("brand-dot");
 const toggleHudBtn = document.getElementById("toggle-hud-btn");
 const stateBadge = document.getElementById("state-badge");
 const folderInput = document.getElementById("folder-input");
+const nextImageBtn = document.getElementById("next-image-btn");
 const dropOverlay = document.getElementById("drop-overlay");
 const audioBtn = document.getElementById("audio-btn");
 const volumeSlider = document.getElementById("volume-slider");
 const volumeValue = document.getElementById("volume-value");
+const glitchSlider = document.getElementById("glitch-slider");
+const glitchValue = document.getElementById("glitch-value");
 const imagesStatus = document.getElementById("images-status");
 
 const elAnomaly = document.getElementById("metric-anomaly");
 const elSeverity = document.getElementById("metric-severity");
 const elSeverityBar = document.getElementById("severity-bar");
-const elFps = document.getElementById("metric-fps");
-const elLatency = document.getElementById("metric-latency");
+const elPerf = document.getElementById("metric-perf");
+const elCpuWs = document.getElementById("metric-cpu-ws");
 const elBytes = document.getElementById("metric-bytes");
 const elPps = document.getElementById("metric-pps");
 const elRx = document.getElementById("metric-rx");
 const elTx = document.getElementById("metric-tx");
 const elConns = document.getElementById("metric-conns");
-const elCpu = document.getElementById("metric-cpu");
-const elWsStatus = document.getElementById("ws-status");
 const elEventsCount = document.getElementById("metric-events");
 const elSrcIp = document.getElementById("metric-src-ip");
 const elCanaries = document.getElementById("metric-canaries");
@@ -53,6 +58,8 @@ let latestTelemetry = {
   anomaly_type: "NONE",
   severity: 0,
   bytes_per_sec: 0,
+  rx_bytes_per_sec: 0,
+  tx_bytes_per_sec: 0,
   packets_per_sec: 0,
   active_connections: 0,
   unique_local_ports: 0,
@@ -62,24 +69,44 @@ let reconnectDelayMs = 500;
 let frameCount = 0;
 let fpsWindowStart = performance.now();
 let currentFps = 0;
+let lastLatencyMs = null;
+let wsStatusLabel = "A ligar";
+let lastCpuPct = 0;
 let lastLoggedState = null;
 let lastLoggedType = null;
 let anomalyEventsCount = 0;
+
 const MAX_EVENT_ITEMS = 6;
 const MAX_TELEMETRY_RECORDS = 2000;
+const SPARK_POINTS = 60;
 const telemetryRecords = [];
+const sparkRx = [];
+const sparkTx = [];
+const sparkSev = [];
 
-// Controlos da interface
-toggleHudBtn.addEventListener("click", () => {
+function toggleHud() {
   const collapsed = hud.classList.toggle("collapsed");
   toggleHudBtn.textContent = collapsed ? "+" : "–";
-});
+}
 
-audioBtn.addEventListener("click", async () => {
+async function toggleAudio() {
   const active = await audioEngine.toggle();
-  audioBtn.textContent = active ? "Silenciar Áudio" : "Iniciar Áudio";
+  audioBtn.textContent = active ? "Silenciar" : "Áudio";
   audioBtn.classList.toggle("active", active);
-});
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+}
+
+// Controlos da interface
+toggleHudBtn.addEventListener("click", toggleHud);
+nextImageBtn.addEventListener("click", () => visualEngine.nextImage());
+audioBtn.addEventListener("click", toggleAudio);
 
 volumeSlider.addEventListener("input", () => {
   const v = Number(volumeSlider.value);
@@ -87,8 +114,23 @@ volumeSlider.addEventListener("input", () => {
   volumeValue.textContent = `${Math.round(v * 100)}%`;
 });
 
+glitchSlider.addEventListener("input", () => {
+  const g = Number(glitchSlider.value);
+  visualEngine.setGlitchIntensity(g);
+  glitchValue.textContent = `${Math.round(g * 100)}%`;
+});
+
 folderInput.addEventListener("change", async () => {
   await handleFiles(folderInput.files);
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  const key = e.key.toLowerCase();
+  if (key === "h") toggleHud();
+  else if (key === "m") toggleAudio();
+  else if (key === "n") visualEngine.nextImage();
+  else if (key === "f") toggleFullscreen();
 });
 
 window.addEventListener("dragover", (e) => {
@@ -110,7 +152,10 @@ window.addEventListener("drop", async (e) => {
   }
 });
 
-window.addEventListener("resize", () => visualEngine.resize());
+window.addEventListener("resize", () => {
+  visualEngine.resize();
+  resizeSparkline();
+});
 
 exportCsvBtn.addEventListener("click", () => {
   if (telemetryRecords.length === 0) return;
@@ -134,16 +179,103 @@ async function handleFiles(fileList) {
       : "Nenhuma imagem válida encontrada (modo procedural)";
 }
 
+function resizeSparkline() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(100, Math.floor(sparkCanvas.clientWidth * dpr));
+  const h = Math.max(32, Math.floor(sparkCanvas.clientHeight * dpr));
+  if (sparkCanvas.width !== w || sparkCanvas.height !== h) {
+    sparkCanvas.width = w;
+    sparkCanvas.height = h;
+  }
+}
+
+function pushSparkline(rx, tx, sev) {
+  sparkRx.push(rx);
+  sparkTx.push(tx);
+  sparkSev.push(sev);
+  if (sparkRx.length > SPARK_POINTS) {
+    sparkRx.shift();
+    sparkTx.shift();
+    sparkSev.shift();
+  }
+  drawSparkline();
+}
+
+function drawSparkline() {
+  resizeSparkline();
+  const w = sparkCanvas.width;
+  const h = sparkCanvas.height;
+  sparkCtx.clearRect(0, 0, w, h);
+
+  // Grelha horizontal subtil.
+  sparkCtx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+  sparkCtx.lineWidth = 1;
+  for (let row = 1; row < 3; row++) {
+    const y = (h * row) / 3;
+    sparkCtx.beginPath();
+    sparkCtx.moveTo(0, y);
+    sparkCtx.lineTo(w, y);
+    sparkCtx.stroke();
+  }
+
+  const count = sparkRx.length;
+  if (count < 2) return;
+
+  const maxRate = Math.max(10_240, ...sparkRx, ...sparkTx);
+  const stepX = w / (SPARK_POINTS - 1);
+  const offsetX = w - (count - 1) * stepX;
+
+  // Área de severidade.
+  sparkCtx.beginPath();
+  sparkCtx.moveTo(offsetX, h);
+  for (let i = 0; i < count; i++) {
+    const x = offsetX + i * stepX;
+    const y = h - Math.max(0, Math.min(1, sparkSev[i])) * (h - 4) - 1;
+    sparkCtx.lineTo(x, y);
+  }
+  sparkCtx.lineTo(w, h);
+  sparkCtx.closePath();
+  sparkCtx.fillStyle = "rgba(255, 46, 99, 0.22)";
+  sparkCtx.fill();
+
+  const drawLine = (values, color, fillColor) => {
+    sparkCtx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const x = offsetX + i * stepX;
+      const norm = Math.log10(1 + (values[i] / maxRate) * 9);
+      const y = h - Math.max(0, Math.min(1, norm)) * (h - 6) - 2;
+      if (i === 0) sparkCtx.moveTo(x, y);
+      else sparkCtx.lineTo(x, y);
+    }
+    sparkCtx.strokeStyle = color;
+    sparkCtx.lineWidth = 2;
+    sparkCtx.stroke();
+
+    if (fillColor) {
+      sparkCtx.lineTo(w, h);
+      sparkCtx.lineTo(offsetX, h);
+      sparkCtx.closePath();
+      sparkCtx.fillStyle = fillColor;
+      sparkCtx.fill();
+    }
+  };
+
+  drawLine(sparkRx, "#22d3ee", "rgba(34, 211, 238, 0.14)");
+  drawLine(sparkTx, "#f59e0b", null);
+}
+
 function connectWebSocket() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const wsUrl = `${proto}//${location.host}/ws`;
-  elWsStatus.textContent = "A ligar...";
+  wsStatusLabel = "A ligar";
+  updateCpuWsText();
 
   const ws = new WebSocket(wsUrl);
 
   ws.addEventListener("open", () => {
     reconnectDelayMs = 500;
-    elWsStatus.textContent = "Ligado";
+    wsStatusLabel = "OK";
+    updateCpuWsText();
     audioEngine.setStandby(false);
   });
 
@@ -153,15 +285,18 @@ function connectWebSocket() {
 
     const nowBrowserMs = Date.now();
     const latencyMs = Math.max(0, nowBrowserMs - (data.t_capture_ms ?? nowBrowserMs));
+    lastLatencyMs = latencyMs;
     recordTelemetrySample(data, nowBrowserMs, latencyMs);
-    updateHud(data, latencyMs);
+    pushSparkline(data.rx_bytes_per_sec ?? 0, data.tx_bytes_per_sec ?? 0, data.severity ?? 0);
+    updateHud(data);
     audioEngine.update(data);
   });
 
   ws.addEventListener("close", () => {
-    elWsStatus.textContent = `A reconectar (${reconnectDelayMs / 1000}s)...`;
+    wsStatusLabel = `Retry ${reconnectDelayMs / 1000}s`;
     latestTelemetry = { ...latestTelemetry, state: "DISCONNECTED", severity: 0 };
     updateBadge("DISCONNECTED");
+    updateCpuWsText();
     recordStateTransition("DISCONNECTED", "WS_CLOSED", 0);
     audioEngine.setStandby(true);
 
@@ -210,13 +345,24 @@ function recordTelemetrySample(data, nowBrowserMs, latencyMs) {
 function updateBadge(state) {
   stateBadge.textContent = state;
   stateBadge.className = "badge";
+  const isAlert = state === "ANOMALY" || state === "THROTTLED";
+  brandDot.classList.toggle("alert", isAlert);
   if (state === "NORMAL") stateBadge.classList.add("badge-normal");
   else if (state === "ANOMALY") stateBadge.classList.add("badge-anomaly");
   else if (state === "THROTTLED") stateBadge.classList.add("badge-throttled");
   else stateBadge.classList.add("badge-disconnected");
 }
 
-function updateHud(data, latencyMs) {
+function updatePerfText() {
+  const latTxt = lastLatencyMs === null ? "-- ms" : `${lastLatencyMs} ms`;
+  elPerf.textContent = `${currentFps} · ${latTxt}`;
+}
+
+function updateCpuWsText() {
+  elCpuWs.textContent = `${lastCpuPct.toFixed(1)}% · ${wsStatusLabel}`;
+}
+
+function updateHud(data) {
   updateBadge(data.state);
   const pct = Math.round((data.severity ?? 0) * 100);
   const dir = data.direction && data.direction !== "NONE" ? ` (${data.direction})` : "";
@@ -228,13 +374,15 @@ function updateHud(data, latencyMs) {
   elAnomaly.textContent = anomalyLabel;
   elSeverity.textContent = `${pct}%`;
   elSeverityBar.style.width = `${pct}%`;
-  elLatency.textContent = `${latencyMs} ms`;
   elBytes.textContent = formatBytesRate(data.bytes_per_sec ?? 0);
   elPps.textContent = (data.packets_per_sec ?? 0).toFixed(1);
   elRx.textContent = formatBytesRate(data.rx_bytes_per_sec ?? 0);
   elTx.textContent = formatBytesRate(data.tx_bytes_per_sec ?? 0);
   elConns.textContent = `${data.active_connections ?? 0} / ${data.unique_local_ports ?? 0}`;
-  elCpu.textContent = `${(data.cpu_percent ?? 0).toFixed(1)}%`;
+  lastCpuPct = data.cpu_percent ?? 0;
+  updatePerfText();
+  updateCpuWsText();
+
   elSrcIp.textContent = data.source_ip ? data.source_ip : "--";
   elCanaries.textContent =
     hitPorts.length > 0
@@ -302,7 +450,7 @@ function renderLoop(nowMs) {
   frameCount += 1;
   if (nowMs - fpsWindowStart >= 500) {
     currentFps = Math.round((frameCount * 1000) / (nowMs - fpsWindowStart));
-    elFps.textContent = String(currentFps);
+    updatePerfText();
     frameCount = 0;
     fpsWindowStart = nowMs;
   }
@@ -316,5 +464,6 @@ function renderLoop(nowMs) {
   requestAnimationFrame(renderLoop);
 }
 
+resizeSparkline();
 connectWebSocket();
 requestAnimationFrame(renderLoop);

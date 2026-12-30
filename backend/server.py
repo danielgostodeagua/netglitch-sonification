@@ -6,8 +6,11 @@ from dataclasses import replace
 from http import HTTPStatus
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import time
+import webbrowser
 
 from websockets.asyncio.server import ServerConnection, broadcast, serve
 from websockets.datastructures import Headers
@@ -163,6 +166,26 @@ class TelemetryHub:
             broadcast(self.clients, payload)
 
 
+def _open_ui_window(url: str) -> None:
+    """Abre a interface em modo janela de app (Edge/Chrome) ou no browser padrão."""
+    candidates = ("msedge", "chrome", "chromium", "google-chrome")
+    if sys.platform == "win32":
+        candidates += (
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        )
+    for exe in candidates:
+        path = shutil.which(exe) or (exe if Path(exe).is_file() else None)
+        if path:
+            try:
+                subprocess.Popen([path, f"--app={url}"])
+                return
+            except OSError:
+                continue
+    webbrowser.open(url)
+
+
 async def run_server(
     host: str,
     port: int,
@@ -172,6 +195,7 @@ async def run_server(
     udp_port: int = 9000,
     iface: str | None = None,
     canary_ports: tuple[int, ...] = DEFAULT_CANARY_PORTS,
+    open_window: bool = False,
 ) -> None:
     source = await start_source_with_fallback(
         source_mode,
@@ -202,6 +226,9 @@ async def run_server(
                 f"NetGlitch ativo em http://{host}:{port}  "
                 f"(WebSocket: ws://{host}:{port}/ws | fonte: {source.source_name}{extra})"
             )
+            if open_window:
+                ui_host = "127.0.0.1" if host == "0.0.0.0" else host
+                _open_ui_window(f"http://{ui_host}:{port}")
             await hub.stream_loop()
     finally:
         if canary is not None:
@@ -255,6 +282,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Desativa as portas canário passivas",
     )
+    parser.add_argument(
+        "--open",
+        action="store_true",
+        help="Abre a interface automaticamente em janela de app (Edge/Chrome) ou browser",
+    )
     return parser.parse_args()
 
 
@@ -276,6 +308,7 @@ if __name__ == "__main__":
                 udp_port=args.udp_port,
                 iface=args.iface,
                 canary_ports=canary_ports,
+                open_window=args.open,
             )
         )
     except ValueError as exc:

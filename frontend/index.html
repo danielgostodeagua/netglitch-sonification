@@ -16,56 +16,79 @@
   <aside id="hud" class="hud">
     <header class="hud-header">
       <div class="brand">
-        <span class="brand-dot"></span>
+        <span id="brand-dot" class="brand-dot"></span>
         <h1>NETGLITCH</h1>
       </div>
       <div class="header-actions">
         <span id="state-badge" class="badge badge-disconnected">DISCONNECTED</span>
-        <button id="toggle-hud-btn" class="btn-icon" title="Ocultar / Mostrar painel">–</button>
+        <button id="toggle-hud-btn" class="btn-icon" title="Ocultar / Mostrar painel (H)">–</button>
       </div>
     </header>
 
     <div id="hud-body" class="hud-body">
-      <section class="controls">
-        <label class="btn" for="folder-input">Carregar Pasta</label>
+      <section class="controls controls-3">
+        <label class="btn" for="folder-input" title="Carregar pasta local de imagens">Pasta</label>
         <input id="folder-input" type="file" webkitdirectory multiple accept="image/*" hidden />
 
-        <button id="audio-btn" class="btn btn-accent" type="button">Iniciar Áudio</button>
+        <button id="next-image-btn" class="btn" type="button" title="Próxima imagem (N)">Próxima</button>
+        <button id="audio-btn" class="btn btn-accent" type="button" title="Ativar/Silenciar áudio (M)">Áudio</button>
       </section>
 
-      <div class="volume-row">
-        <label for="volume-slider">Volume</label>
-        <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.45" />
-        <span id="volume-value" class="mono">45%</span>
+      <div class="sliders-box">
+        <div class="slider-row">
+          <label for="volume-slider">Volume</label>
+          <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.45" />
+          <span id="volume-value" class="mono">45%</span>
+        </div>
+        <div class="slider-row">
+          <label for="glitch-slider">Glitch</label>
+          <input id="glitch-slider" type="range" min="0" max="1.5" step="0.05" value="1" />
+          <span id="glitch-value" class="mono">100%</span>
+        </div>
       </div>
 
       <p id="images-status" class="subtext">Modo procedural (escolhe ou arrasta imagens)</p>
 
+      <section class="spark-panel">
+        <div class="spark-header">
+          <span class="label">Tráfego ao vivo</span>
+          <div class="legend mono">
+            <span class="leg-rx">RX</span>
+            <span class="leg-tx">TX</span>
+            <span class="leg-sev">SEV</span>
+          </div>
+        </div>
+        <canvas id="sparkline-canvas" class="sparkline-canvas"></canvas>
+      </section>
+
+      <section class="status-box">
+        <div class="status-top">
+          <div>
+            <span class="label">Anomalia</span>
+            <div id="metric-anomaly" class="value mono">NONE</div>
+          </div>
+          <div class="align-right">
+            <span class="label">Severidade</span>
+            <div id="metric-severity" class="value mono">0%</div>
+          </div>
+        </div>
+        <div class="bar-track">
+          <div id="severity-bar" class="bar-fill"></div>
+        </div>
+        <div id="ids-reason" class="ids-reason mono"></div>
+      </section>
+
       <section class="metrics-grid">
         <div class="metric">
-          <span class="label">Anomalia</span>
-          <span id="metric-anomaly" class="value mono">NONE</span>
+          <span class="label">RX (Entrada)</span>
+          <span id="metric-rx" class="value mono accent-rx">0 B/s</span>
         </div>
         <div class="metric">
-          <span class="label">Severidade</span>
-          <span id="metric-severity" class="value mono">0%</span>
-        </div>
-        <div class="metric full">
-          <div class="bar-track">
-            <div id="severity-bar" class="bar-fill"></div>
-          </div>
-          <span id="ids-reason" class="subtext mono"></span>
+          <span class="label">TX (Saída)</span>
+          <span id="metric-tx" class="value mono accent-tx">0 B/s</span>
         </div>
         <div class="metric">
-          <span class="label">FPS</span>
-          <span id="metric-fps" class="value mono">0</span>
-        </div>
-        <div class="metric">
-          <span class="label">Latência</span>
-          <span id="metric-latency" class="value mono">-- ms</span>
-        </div>
-        <div class="metric">
-          <span class="label">Tráfego</span>
+          <span class="label">Tráfego Total</span>
           <span id="metric-bytes" class="value mono">0 B/s</span>
         </div>
         <div class="metric">
@@ -73,28 +96,12 @@
           <span id="metric-pps" class="value mono">0.0</span>
         </div>
         <div class="metric">
-          <span class="label">RX (Entrada)</span>
-          <span id="metric-rx" class="value mono">0 B/s</span>
+          <span class="label">Entropia Portas</span>
+          <span id="metric-entropy" class="value mono">0.00 bits</span>
         </div>
         <div class="metric">
-          <span class="label">TX (Saída)</span>
-          <span id="metric-tx" class="value mono">0 B/s</span>
-        </div>
-        <div class="metric">
-          <span class="label">Ligações / Portas</span>
-          <span id="metric-conns" class="value mono">0 / 0</span>
-        </div>
-        <div class="metric">
-          <span class="label">CPU Backend</span>
-          <span id="metric-cpu" class="value mono">0.0%</span>
-        </div>
-        <div class="metric">
-          <span class="label">WebSocket</span>
-          <span id="ws-status" class="value mono">A ligar...</span>
-        </div>
-        <div class="metric">
-          <span class="label">Eventos</span>
-          <span id="metric-events" class="value mono">0</span>
+          <span class="label">Regra IDS</span>
+          <span id="metric-ids-rule" class="value mono">NONE</span>
         </div>
         <div class="metric">
           <span class="label">IP Origem</span>
@@ -105,12 +112,20 @@
           <span id="metric-canaries" class="value mono">--</span>
         </div>
         <div class="metric">
-          <span class="label">Entropia Portas</span>
-          <span id="metric-entropy" class="value mono">0.00 bits</span>
+          <span class="label">Ligações / Portas</span>
+          <span id="metric-conns" class="value mono">0 / 0</span>
         </div>
         <div class="metric">
-          <span class="label">Regra IDS</span>
-          <span id="metric-ids-rule" class="value mono">NONE</span>
+          <span class="label">Eventos</span>
+          <span id="metric-events" class="value mono">0</span>
+        </div>
+        <div class="metric">
+          <span class="label">FPS / Latência</span>
+          <span id="metric-perf" class="value mono">0 · -- ms</span>
+        </div>
+        <div class="metric">
+          <span class="label">CPU / WS</span>
+          <span id="metric-cpu-ws" class="value mono">0.0% · A ligar</span>
         </div>
       </section>
 
@@ -149,6 +164,13 @@
           <button id="export-json-btn" class="btn" type="button" disabled>Exportar JSON</button>
         </div>
       </section>
+
+      <footer class="shortcuts mono">
+        <span><kbd>H</kbd> painel</span>
+        <span><kbd>M</kbd> áudio</span>
+        <span><kbd>N</kbd> imagem</span>
+        <span><kbd>F</kbd> ecrã inteiro</span>
+      </footer>
     </div>
   </aside>
 
