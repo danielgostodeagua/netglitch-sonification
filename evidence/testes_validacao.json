@@ -1,0 +1,50 @@
+{
+  "generated_at": "2026-12-30T22:00:41Z",
+  "cases": [
+    {
+      "caso": "Normal (repouso real, 10 amostras)",
+      "esperado": "NORMAL, sev < 0.25, rule=NONE",
+      "observado": "10/10 NORMAL; final=NORMAL, sev=0.00, rule=NONE, rx=0 B/s, tx=0 B/s",
+      "state": "NORMAL",
+      "ids_rule": "NONE",
+      "severity": 0.0,
+      "latency_ms": null
+    },
+    {
+      "caso": "Falha (toque em porta canário)",
+      "esperado": "ANOMALY / IDS-CANARY, 0 B payload, IP real",
+      "observado": "ANOMALY / IDS-CANARY, payload=0 B, ip=127.0.0.1, sev=0.75, lat=9 ms",
+      "state": "ANOMALY",
+      "ids_rule": "IDS-CANARY",
+      "severity": 0.75,
+      "latency_ms": 9
+    },
+    {
+      "caso": "Falha (simulação PORT_SCAN 24 portas)",
+      "esperado": "ANOMALY / IDS-SCAN e recuperação para NORMAL",
+      "observado": "pico=ANOMALY/IDS-ENTROPY (sev=1.00, Hmax=4.58 bits) -> pos=NORMAL (sev=0.13)",
+      "state": "ANOMALY",
+      "ids_rule": "IDS-ENTROPY",
+      "severity": 1.0,
+      "latency_ms": null
+    },
+    {
+      "caso": "Limite (FLOOD 20 MB/s + recuperação)",
+      "esperado": "THROTTLED / IDS-FLOOD (sev=1.00) e regresso a NORMAL",
+      "observado": "pico=THROTTLED/IDS-FLOOD (sev=1.00) -> pos=NORMAL (sev=0.01)",
+      "state": "THROTTLED",
+      "ids_rule": "IDS-FLOOD",
+      "severity": 1.0,
+      "latency_ms": null
+    },
+    {
+      "caso": "Recuperação (timeout de emissor UDP)",
+      "esperado": "Ingerir pico e expirar para 0 B/s após 200 ms",
+      "observado": "ativo=900000 B/s -> timeout=0 B/s (new_ports=0)",
+      "state": "NORMAL",
+      "ids_rule": "NONE",
+      "severity": 0.0,
+      "latency_ms": null
+    }
+  ]
+}

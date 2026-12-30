@@ -1,0 +1,6 @@
+caso,esperado,observado,state,ids_rule,severity,latency_ms
+"Normal (repouso real, 10 amostras)","NORMAL, sev < 0.25, rule=NONE","10/10 NORMAL; final=NORMAL, sev=0.00, rule=NONE, rx=0 B/s, tx=0 B/s",NORMAL,NONE,0.0,
+Falha (toque em porta canário),"ANOMALY / IDS-CANARY, 0 B payload, IP real","ANOMALY / IDS-CANARY, payload=0 B, ip=127.0.0.1, sev=0.75, lat=9 ms",ANOMALY,IDS-CANARY,0.75,9
+Falha (simulação PORT_SCAN 24 portas),ANOMALY / IDS-SCAN e recuperação para NORMAL,"pico=ANOMALY/IDS-ENTROPY (sev=1.00, Hmax=4.58 bits) -> pos=NORMAL (sev=0.13)",ANOMALY,IDS-ENTROPY,1.0,
+Limite (FLOOD 20 MB/s + recuperação),THROTTLED / IDS-FLOOD (sev=1.00) e regresso a NORMAL,pico=THROTTLED/IDS-FLOOD (sev=1.00) -> pos=NORMAL (sev=0.01),THROTTLED,IDS-FLOOD,1.0,
+Recuperação (timeout de emissor UDP),Ingerir pico e expirar para 0 B/s após 200 ms,ativo=900000 B/s -> timeout=0 B/s (new_ports=0),NORMAL,NONE,0.0,

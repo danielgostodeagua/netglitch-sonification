@@ -1,0 +1,110 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[portuguese]{babel}
+\usepackage{amsmath}
+\input{preambulo}
+\hypersetup{pdftitle={TAC M2 - Nota técnica - NetGlitch}, pdflang={pt-PT}}
+\setlength{\parskip}{0.32em}
+\renewcommand{\arraystretch}{1.12}
+
+\begin{document}
+\cabecalho{TAC -- M2 -- Nota técnica}{NetGlitch: Sonificação Passiva de Rede e Visualização Reativa de Anomalias}
+  {Daniel Ribeiro -- a046437 -- 2026/2027 -- \url{https://github.com/danielgostodeagua/netglitch-sonification}}
+
+\section{Problema e público-alvo}
+Em redes locais (em casa, no laboratório ou em espaços públicos), é difícil perceber rapidamente o que se passa na rede sem consultar logs ou tabelas de pacotes. Estudantes e técnicos de redes precisam de notar picos de tráfego, uploads fora do normal e sondagens de portas (\emph{port scans}) enquanto fazem outras tarefas. Artistas digitais e músicos também podem usar essa atividade da rede para gerar som e imagem em tempo real. Hoje, o acompanhamento costuma depender de capturas manuais e logs que pedem atenção constante no ecrã, o que dificulta a deteção periférica e torna a leitura menos intuitiva para quem está a começar. Não há plano de monetização imediata por ser um protótipo \emph{open-source} de portfólio; num caso comercial, quem decidiria a compra seriam gestores de TI de PMEs ou produtores de eventos culturais, e não o operador técnico.
+
+\section{Proposta de valor}
+O NetGlitch acompanha a rede local de forma passiva num único comando, sem privilégios de administrador, sem inspeção de conteúdo cifrado (DPI) e sem bloqueio ativo (IPS). Converte metadados de tráfego (\texttt{RX}/\texttt{TX}, pacotes/s, novas portas, estados \texttt{SYN}, entropia de portas e portas canário) em som procedural, distorção visual \emph{datamosh}, ícone na barra de tarefas (\texttt{--tray}) e registos CSV/JSON exportáveis.
+\begin{itemize}
+  \setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+  \item \textbf{Benefício esperado:} notar anomalias sem ler logs o tempo todo, manter a latência abaixo de 50\,ms, correr num portátil comum sem drivers extra e gerar alertas determinísticos fáceis de explicar.
+  \item \textbf{Benefício observado:} a medição local com \texttt{psutil} deu mediana de 18,05\,ms (\texttt{p95 = 24,05\,ms}) e CPU média de 6,94\%. Tocar numa porta canário disparou \texttt{IDS-CANARY} em 9\,ms devolvendo 0\,B, e a simulação de 24 portas levou a entropia até 4,58\,bits. Por outro lado, o cansaço em uso prolongado e a utilidade numa sala de aula real não foram medidos com utilizadores.
+\end{itemize}
+
+\section{Soluções existentes}
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+Solução e fonte & O que faz & Diferença no NetGlitch \\
+\midrule
+Wireshark / tshark \cite{wireshark-docs} & Análise detalhada de pacotes e protocolos em tabelas e filtros; pede drivers de captura (por exemplo, Npcap) e leitura atenta. & Não faz DPI nem substitui análise forense. Foca-se em acompanhamento sonoro e visual leve, sem drivers obrigatórios. \\
+Suricata \cite{suricata-docs} & Motor IDS/IPS baseado em regras, pensado para produção e redes empresariais. & Regras mais simples (\emph{Mini-IDS} com 7 assinaturas), mas sem configuração complexa, arranca num comando e reage logo com som e imagem. \\
+Peep (Network Auralizer) \cite{gilfix2000peep} & Sistema clássico de sonificação de rede com sons de natureza em Unix/Linux. & Segue a mesma ideia de monitorização sonora periférica, mas junta \emph{datamosh} em WebGL2, portas canário, Entropia de Shannon, ícone na barra de tarefas e exportação CSV/JSON. \\
+\bottomrule
+\end{tabularx}
+
+\section{Arquitetura e decisão técnica}
+A aplicação divide-se em quatro camadas (Figura~\ref{fig:arq}), todas determinísticas e sem modelos de IA em execução:
+(1)~Recolha passiva (\texttt{backend/sources.py}, \texttt{sensor.py}, \texttt{canary.py}), que lê métricas \texttt{RX}/\texttt{TX} com escolha de interface (\texttt{--iface}), abre portas TCP canário passivas (\texttt{2222, 2323, 3389, 4444, 8081}) que fecham sem enviar dados e permite trocar a fonte de dados através do protocolo \texttt{TelemetrySource};
+(2)~Análise determinística (\texttt{backend/detector.py}, \texttt{ids.py}), com janela móvel congelada durante anomalias, \emph{Z-score}, histerese (entrada em severidade $\ge 0{,}35$, saída em $\le 0{,}15$ com decaimento $0{,}80$), Entropia de Shannon das portas novas $H(X) = -\sum_i p_i \log_2(p_i)$ \cite{shannon1948} e 7 regras \emph{Mini-IDS} (\texttt{IDS-CANARY}, \texttt{IDS-TX}, \texttt{IDS-RX}, \texttt{IDS-ENTROPY}, \texttt{IDS-SCAN}, \texttt{IDS-SPIKE}, \texttt{IDS-FLOOD});
+(3)~Servidor único (\texttt{backend/server.py}), que serve o frontend estático e o WebSocket (\texttt{/ws}) na porta \texttt{8000}, aplica \emph{throttling} ($300\,\text{ms}$) em \texttt{FLOOD} e inclui o módulo opcional para a barra de tarefas do Windows (\texttt{backend/tray.py});
+(4)~Cliente web (\texttt{frontend/}), com síntese harmónica \texttt{Web Audio API} (\texttt{Am9, Fmaj9, Dm9, Em11}) e timbres diferentes por regra IDS, análise FFT em 3 bandas, shaders \texttt{WebGL2} em dois passes (\emph{ping-pong FBO} para \emph{datamosh}), gráfico \texttt{RX}/\texttt{TX}/\texttt{SEV} e exportação CSV/JSON.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/arquitetura.png}
+  \caption{Arquitetura do NetGlitch e percurso dos dados entre recolha, análise, servidor e cliente web.}
+  \label{fig:arq}
+\end{figure}
+
+\textbf{Decisão técnica central:} compararam-se duas formas de recolher e enviar métricas ao motor audiovisual: a \textbf{Abordagem A} (\texttt{psutil} local no portátil, com portas canário e \texttt{scapy} opcional com \emph{fallback}) e a \textbf{Abordagem B} (envio externo por datagramas UDP em JSON, pensada para um microcontrolador como o ESP32). Usaram-se três critérios: latência ponta-a-ponta, tempo de processamento e CPU no portátil, e facilidade de correr em redes restritas. O benchmark (\texttt{scripts/benchmark.py --samples 40 --interval-ms 100}, dados em \texttt{evidence/benchmark\_results.json}) deu origem à tabela seguinte e à Figura~\ref{fig:bench}.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}lrrrrr@{}}
+\toprule
+Abordagem & Lat.\ média & Lat.\ mediana & Lat.\ p95 & Eval.\ média & CPU média \\
+\midrule
+A: \texttt{psutil} local & \textbf{19,35\,ms} & \textbf{18,05\,ms} & \textbf{24,05\,ms} & 18,372\,ms & 6,94\% \\
+B: \texttt{udp} (host local) & 42,38\,ms & 33,06\,ms & 83,00\,ms & \textbf{0,296\,ms} & \textbf{2,59\%} \\
+\bottomrule
+\end{tabularx}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/benchmark.png}
+  \caption{Comparação entre \texttt{psutil} (A) e \texttt{udp} local (B), com $N=40$ amostras a $100\,\text{ms}$ (\texttt{evidence/benchmark\_results.json}).}
+  \label{fig:bench}
+\end{figure}
+
+\textbf{Escolha:} a Abordagem A (\texttt{psutil} e portas canário) ficou como padrão porque cumpre a meta de latência (\texttt{p95 = 24,05\,ms < 50\,ms}), já que captura e envio correm no mesmo ciclo, e não precisa de hardware externo nem drivers. A Abordagem B (\texttt{udp}) baixou o tempo de avaliação em cerca de 62 vezes e a CPU média para 2,59\%, mas teve maior variação (\texttt{p95 = 83,00\,ms}) devido ao desfasamento entre o emissor assíncrono e o \emph{polling} de $100\,\text{ms}$. Continua disponível como opção para cenários com hardware dedicado. No ensaio UDP foi usado um emissor JSON local em \texttt{127.0.0.1}, e não um ESP32 físico por Wi-Fi.
+
+\newpage
+\section{Testes e evidências}
+Os 18 testes automatizados (\texttt{uv run pytest -v}) passaram em \texttt{0,67\,s} (\texttt{tests/test\_detector.py}, \texttt{test\_canary.py}, \texttt{test\_ids.py}, \texttt{test\_sources.py} e \texttt{test\_tray.py}). A tabela resume os cenários guardados em \texttt{evidence/testes\_validacao.json} e \texttt{.csv}.
+
+\smallskip
+\begin{tabularx}{\linewidth}{@{}lYYY@{}}
+\toprule
+Caso & Esperado & Observado & Evidência \\
+\midrule
+Normal (repouso, 10 amostras) & Estado \texttt{NORMAL}, severidade $<0{,}25$ e sem regra IDS. & 10/10 em \texttt{NORMAL}; final \texttt{sev=0,00}, \texttt{rule=NONE}, \texttt{rx/tx=0\,B/s}. & \texttt{evidence/testes\_validacao.csv}; \texttt{test\_detector.py} \\
+Falha (porta canário TCP) & \texttt{ANOMALY / IDS-CANARY}, 0\,B devolvidos e IP real. & \texttt{ANOMALY / IDS-CANARY}, \texttt{payload=0\,B}, \texttt{ip=127.0.0.1}, \texttt{sev=0,75}, \texttt{lat=9\,ms}. & \texttt{evidence/testes\_validacao.csv}; \texttt{test\_canary.py} \\
+Falha (\texttt{PORT\_SCAN} 24 portas) & Alerta de sondagem e regresso a \texttt{NORMAL}. & Pico \texttt{ANOMALY / IDS-ENTROPY} (\texttt{sev=1,00}, $H_{\max}=4{,}58$\,bits); recuperou para \texttt{NORMAL} (\texttt{sev=0,13}). & \texttt{simulate\_traffic.py scan}; \texttt{test\_ids.py} \\
+Limite (\texttt{FLOOD} 20\,MB/s) & \texttt{THROTTLED / IDS-FLOOD} com \emph{throttling} e recuperação. & Pico \texttt{THROTTLED / IDS-FLOOD} (\texttt{sev=1,00}); voltou a \texttt{NORMAL} (\texttt{sev=0,01}). & \texttt{evidence/testes\_validacao.csv}; \texttt{test\_detector.py} \\
+Recuperação (queda UDP) & Expirar dados antigos após \emph{timeout} (200\,ms) sem bloquear. & Ativo \texttt{900\,000\,B/s}; após \emph{timeout}, \texttt{0\,B/s} e \texttt{new\_ports=0}. & \texttt{evidence/testes\_validacao.csv}; \texttt{test\_sources.py} \\
+\bottomrule
+\end{tabularx}
+
+\textbf{Falhas encontradas e o que ficou por demonstrar:}
+\begin{itemize}
+  \setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+  \item \textbf{Falso positivo inicial (\texttt{TIME\_WAIT}):} numa primeira versão, contar sockets em \texttt{TIME\_WAIT} e o total acumulado de portas deixava o detetor preso em \texttt{PORT\_SCAN 100\%} só com o browser aberto. A correção passou a contar apenas portas novas numa janela curta (\texttt{new\_ports}) e estados \texttt{SYN\_SENT}/\texttt{SYN\_RECV}.
+  \item \textbf{Limitação do \texttt{psutil} em \emph{loopback} no Windows:} tráfego para \texttt{127.0.0.1} devolveu \texttt{0\,bytes} no contador do sistema. O simulador de pico (\texttt{scripts/simulate\_traffic.py spike}) contornou isto com multicast UDP local (\texttt{TTL=1}) pela interface ativa.
+  \item \textbf{Sensibilidade a tráfego de fundo:} num ensaio anterior de 5 amostras em repouso apareceu um pico real de upload do próprio sistema (\texttt{IDS-TX}, \texttt{sev=0,41} em decaimento), o que mostra que limiares absolutos dependem do perfil da máquina.
+  \item \textbf{Por demonstrar:} ensaio com ESP32 físico, captura \texttt{scapy} com Npcap instalado, testes E2E no browser (WebGL2/Web Audio) e testes de usabilidade com utilizadores. A reconexão WebSocket foi testada à mão, sem teste automático em \texttt{pytest}.
+\end{itemize}
+
+\section{Contributo próprio e uso de IA}
+\textbf{Reutilizado:} bibliotecas Python (\texttt{psutil}, \texttt{websockets}, \texttt{pystray}, \texttt{Pillow}, \texttt{pytest}), APIs nativas do browser (\texttt{Web Audio API}, \texttt{WebGL2}/GLSL, \texttt{Canvas 2D}) e o modelo LaTeX oficial da UC.
+
+\textbf{Desenvolvido neste projeto:} troca de fontes de dados (\texttt{backend/sources.py}), leitura \texttt{RX}/\texttt{TX} e escolha de interface (\texttt{sensor.py}), portas canário passivas (\texttt{canary.py}), classificador determinístico (\texttt{detector.py}), Entropia de Shannon e regras \emph{Mini-IDS} (\texttt{ids.py}), servidor único HTTP/WS com \emph{throttling} e opções \texttt{--open}/\texttt{--tray} (\texttt{server.py}, \texttt{tray.py}), motor de áudio e shaders \emph{ping-pong FBO} (\texttt{frontend/js/}), exportação CSV/JSON (\texttt{evidence\_exporter.js}), simuladores (\texttt{scripts/simulate\_traffic.py}), benchmark (\texttt{scripts/benchmark.py}), lançador \texttt{iniciar.bat} e 18 testes (\texttt{tests/}).
+
+\textbf{Reprodução:} instalar dependências com \texttt{uv sync}; correr com \texttt{uv run python -m backend.server --open} (ou duplo clique em \texttt{iniciar.bat} para modo barra de tarefas); testar alertas noutro terminal com \texttt{uv run python scripts/simulate\_traffic.py [canary|scan|spike|udp]}; correr os testes com \texttt{uv run pytest -v}; repetir o benchmark com \texttt{uv run python scripts/benchmark.py --samples 40 --interval-ms 100}. O código, o histórico de commits e as evidências estão no repositório GitHub indicado no cabeçalho (correspondente ao hash final submetido no Moodle).
+
+\textbf{Uso de IA e verificação:} durante o desenvolvimento usei um assistente de IA (Antigravity) como apoio na organização do código, depuração de shaders GLSL e WebSockets, criação do script de benchmark e rascunho em LaTeX. O protótipo em execução não usa IA. Alguns exemplos:
+(a)~\textbf{aceite e verificado:} estrutura do recetor UDP em \texttt{asyncio} e separação dos shaders em dois passes \emph{ping-pong FBO}, validados com \texttt{tests/test\_sources.py}, \texttt{node --check} e teste visual no browser;
+(b)~\textbf{corrigido:} a lógica inicial de \emph{port scan} gerava falsos positivos permanentes no Windows (por causa de \texttt{TIME\_WAIT} e baseline congelado), foi corrigida após teste real e validada com \texttt{test\_port\_scan\_triggers\_and\_recovers\_without\_getting\_stuck};
+(c)~\textbf{descartado:} uma proposta de interface clara com cantos arredondados e artes temáticas nomeadas foi descartada após revisão visual e trocada pela interface escura de alto contraste com padrões geométricos sem texto. Todos os valores reportados saem diretamente dos ficheiros em \texttt{evidence/} e da execução real do \texttt{pytest}.
+
+\bibliographystyle{plain}
+\bibliography{referencias}
+\end{document}
